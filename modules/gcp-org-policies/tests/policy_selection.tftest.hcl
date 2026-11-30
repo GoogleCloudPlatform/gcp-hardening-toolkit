@@ -63,7 +63,7 @@ run "subset_enforces_only_selected_policies" {
   }
 
   assert {
-    condition     = output.enforced_list_policies == ["iam.allowedPolicyMemberDomains"]
+    condition     = output.enforced_list_policies == tolist(["iam.allowedPolicyMemberDomains"])
     error_message = "enforced_list_policies should only report the selected policy."
   }
 }

@@ -29,7 +29,7 @@ output "enforced_boolean_policies" {
 
 output "enforced_list_policies" {
   description = "List constraints enforced by this module. iam.allowedPolicyMemberDomains is only enforced when domains_to_allow is not empty."
-  value       = [for policy in sort(tolist(local.selected_list_policies)) : policy if policy != "iam.allowedPolicyMemberDomains" || length(var.domains_to_allow) > 0]
+  value       = tolist([for policy in sort(tolist(local.selected_list_policies)) : policy if policy != "iam.allowedPolicyMemberDomains" || length(var.domains_to_allow) > 0])
 
   precondition {
     condition     = length(setsubtract(local.selected_list_policies, local.list_type_organization_policies)) == 0

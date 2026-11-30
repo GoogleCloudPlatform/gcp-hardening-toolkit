@@ -13,7 +13,7 @@ module "org_policies" {
   source = "../../modules/gcp-org-policies"
 
   organization_id  = "123456789012"
-  domains_to_allow = ["C0xxxxxxx"]
+  domains_to_allow = ["example.com"]
 }
 ```
 
@@ -24,7 +24,7 @@ module "org_policies" {
   source = "../../modules/gcp-org-policies"
 
   organization_id  = "123456789012"
-  domains_to_allow = ["C0xxxxxxx"]
+  domains_to_allow = ["example.com"]
 
   boolean_policies = [
     "iam.disableServiceAccountKeyCreation",
@@ -90,7 +90,7 @@ An unknown name in `boolean_policies` or `list_policies` fails the plan with an 
 | `parent_folder` | The folder (`folders/<ID>`) where the policies will be applied. When set, it takes precedence over `organization_id`. | `string` | `""` | no |
 | `boolean_policies` | Boolean constraints to enforce. `null` enforces all supported boolean constraints. | `list(string)` | `null` | no |
 | `list_policies` | List constraints to enforce. `null` enforces all supported list constraints. | `list(string)` | `null` | no |
-| `domains_to_allow` | Domains (Cloud Identity customer IDs) allowed for `iam.allowedPolicyMemberDomains`. | `list(string)` | `[]` | no |
+| `domains_to_allow` | Domain names (e.g. `example.com`) allowed for `iam.allowedPolicyMemberDomains`. The Cloud Identity customer ID of each domain is looked up automatically; do not pass customer IDs. | `list(string)` | `[]` | no |
 | `allowed_external_ips` | VMs allowed to have external IPs. | `list(string)` | `[]` | no |
 | `essential_contacts_domains_to_allow` | Domains allowed for Essential Contacts. | `list(string)` | `[]` | no |
 | `allowed_resource_locations` | Locations where resources can be created. | `list(string)` | `["us-east4", "us-central1"]` | no |

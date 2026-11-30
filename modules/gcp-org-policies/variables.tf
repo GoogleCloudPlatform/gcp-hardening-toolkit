@@ -31,7 +31,7 @@ variable "parent_folder" {
 
 variable "domains_to_allow" {
   type        = list(string)
-  description = "The list of domains (IDs) to allow for domain restricted sharing (constraints/iam.allowedPolicyMemberDomains). This constraint requires at least one domain."
+  description = "The list of domain names (e.g. example.com) to allow for domain restricted sharing (constraints/iam.allowedPolicyMemberDomains). The Cloud Identity customer ID of each domain is looked up automatically. This constraint requires at least one domain."
   default     = []
 }
 
