@@ -32,6 +32,7 @@ module "org_policies" {
 | `allowed_external_ips` | The list of allowed VMs to get public IPs. | `list(string)` | `[]` | no |
 | `essential_contacts_domains_to_allow` | The list of allowed domains for essential contacts. | `list(string)` | `[]` | no |
 | `allowed_resource_locations` | The list of allowed resource locations. | `list(string)` | `["us-east4", "us-central1"]` | no |
+| `denied_non_cmek_services` | Services that must use CMEK (`gcp.restrictNonCmekServices`). When empty, the constraint is not enforced. | `list(string)` | `[]` | no |
 
 ## Outputs
 
@@ -44,7 +45,7 @@ This module has no outputs.
 - **Define trusted image projects for VM creations:** This policy restricts the projects from which VM images can be used. By default, it is set to `approved-projects-ids`.
 - **Domain Restricted Contacts:** This policy restricts the domains that can be used for essential contacts. You can specify the allowed domains by using the `essential_contacts_domains_to_allow` variable.
 - **Resource Location Restriction:** This policy restricts the locations where resources can be created. You can specify the allowed locations by using the `allowed_resource_locations` variable.
-- **Restrict which services may create resources without CMEK:** This policy denies the creation of resources without CMEK for the specified services.
+- **Restrict which services may create resources without CMEK:** This policy denies the creation of resources without CMEK for the specified services. You can specify the services by using the `denied_non_cmek_services` variable. When the list is empty (default), the policy is not enforced.
 
 ## Resources
 

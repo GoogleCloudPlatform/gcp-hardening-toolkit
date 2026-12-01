@@ -21,3 +21,6 @@ essential_contacts_domains_to_allow = ["@example.com"]
 allowed_resource_locations = ["us-east4", "us-central1"]
 
 trusted_image_projects = ["projects/approved-projects-ids"]
+
+# Services that must use CMEK. When empty or unset, gcp.restrictNonCmekServices is not enforced.
+# denied_non_cmek_services = ["storage.googleapis.com", "bigquery.googleapis.com"]
