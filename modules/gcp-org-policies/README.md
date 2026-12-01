@@ -77,7 +77,7 @@ Names are given without the `constraints/` prefix. The CIS column lists the rela
 | `essentialcontacts.allowedContactDomains` | Restricts Essential Contacts to the allowed domains. | `essential_contacts_domains_to_allow` | — |
 | `gcp.resourceLocations` | Restricts the locations where resources can be created. | `allowed_resource_locations` | — |
 | `compute.restrictNonConfidentialComputing` | Requires Confidential Computing for VMs. | `allowed_non_confidential_computing` | 4.11 |
-| `gcp.restrictNonCmekServices` | Requires CMEK for the listed services. | `denied_non_cmek_services` | — |
+| `gcp.restrictNonCmekServices` | Requires CMEK for the listed services. Only enforced when `denied_non_cmek_services` is not empty. | `denied_non_cmek_services` | — |
 | `compute.requireVpcFlowLogs` | Requires VPC Flow Logs on subnets. | `allowed_vpc_flow_logs_settings` | 3.8 |
 
 An unknown name in `boolean_policies` or `list_policies` fails the plan with an explicit error, so a typo cannot silently leave a control disabled.
@@ -96,7 +96,7 @@ An unknown name in `boolean_policies` or `list_policies` fails the plan with an 
 | `allowed_resource_locations` | Locations where resources can be created. | `list(string)` | `["us-east4", "us-central1"]` | no |
 | `trusted_image_projects` | Projects allowed as VM image sources. | `list(string)` | `[]` | no |
 | `allowed_non_confidential_computing` | VM types allowed without Confidential Computing. | `list(string)` | `[]` | no |
-| `denied_non_cmek_services` | Services that must use CMEK. | `list(string)` | `[]` | no |
+| `denied_non_cmek_services` | Services that must use CMEK (e.g. `storage.googleapis.com`). When empty, `gcp.restrictNonCmekServices` is not enforced. | `list(string)` | `[]` | no |
 | `allowed_vpc_flow_logs_settings` | Allowed VPC Flow Logs settings (`ESSENTIAL`, `LIGHT`, `COMPREHENSIVE`). | `list(string)` | `["ESSENTIAL", "LIGHT", "COMPREHENSIVE"]` | no |
 
 ## Outputs
