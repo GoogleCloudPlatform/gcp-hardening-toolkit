@@ -67,7 +67,7 @@ variable "allowed_non_confidential_computing" {
 
 variable "denied_non_cmek_services" {
   type        = list(string)
-  description = "List of services to restrict from using non-CMEK encryption (constraints/gcp.restrictNonCmekServices). Example: ['storage.googleapis.com', 'bigquery.googleapis.com']."
+  description = "List of services to restrict from using non-CMEK encryption (constraints/gcp.restrictNonCmekServices). Example: ['storage.googleapis.com', 'bigquery.googleapis.com']. When empty (default), the constraint is not enforced, because an empty deny list is rejected by the API."
   default     = []
 }
 

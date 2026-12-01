@@ -205,7 +205,8 @@ module "restrict_non_confidential_computing" {
 *******************************************/
 
 module "restrict_non_cmek_services" {
-  count   = contains(local.selected_list_policies, "gcp.restrictNonCmekServices") ? 1 : 0
+  # An empty deny list would be sent as "deny all", which this constraint rejects.
+  count   = contains(local.selected_list_policies, "gcp.restrictNonCmekServices") && length(var.denied_non_cmek_services) > 0 ? 1 : 0
   source  = "terraform-google-modules/org-policy/google"
   version = "~> 7.4.0"
 
