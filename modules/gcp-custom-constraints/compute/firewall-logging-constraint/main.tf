@@ -40,7 +40,7 @@ resource "random_string" "constraint_suffix" {
 
 resource "google_org_policy_custom_constraint" "firewall_logging" {
   name         = "custom.computeFirewallLogging${random_string.constraint_suffix.result}"
-  parent       = var.parent
+  parent       = var.constraint_parent
   display_name = "Enforce VPC Firewall Rule Logging"
   description  = "This constraint ensures that all VPC firewall rules have logging enabled for security monitoring and audit purposes."
 
@@ -67,8 +67,8 @@ resource "time_sleep" "wait_for_constraint_creation" {
 }
 
 resource "google_org_policy_policy" "enforce_firewall_logging" {
-  name   = "${var.parent}/policies/${google_org_policy_custom_constraint.firewall_logging.name}"
-  parent = var.parent
+  name   = "${var.constraint_apply_to}/policies/${google_org_policy_custom_constraint.firewall_logging.name}"
+  parent = var.constraint_apply_to
 
   spec {
     rules {

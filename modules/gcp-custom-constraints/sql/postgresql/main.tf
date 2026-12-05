@@ -40,7 +40,7 @@ resource "random_string" "constraint_suffix" {
 
 resource "google_org_policy_custom_constraint" "postgresql_log_connections" {
   name           = "custom.postgresqlLogConnections${random_string.constraint_suffix.result}"
-  parent         = var.parent
+  parent         = var.constraint_parent
   display_name   = "Enforce log_connections flag for PostgreSQL instances"
   description    = "Ensures log_connections is set to 'on'."
   action_type    = "DENY"
@@ -51,7 +51,7 @@ resource "google_org_policy_custom_constraint" "postgresql_log_connections" {
 
 resource "google_org_policy_custom_constraint" "postgresql_log_disconnections" {
   name           = "custom.postgresqlLogDisconnections${random_string.constraint_suffix.result}"
-  parent         = var.parent
+  parent         = var.constraint_parent
   display_name   = "Enforce log_disconnections flag for PostgreSQL instances"
   description    = "Ensures log_disconnections is set to 'on'."
   action_type    = "DENY"
@@ -62,7 +62,7 @@ resource "google_org_policy_custom_constraint" "postgresql_log_disconnections" {
 
 resource "google_org_policy_custom_constraint" "postgresql_log_error_verbosity" {
   name           = "custom.postgresqlLogErrorVerbosity${random_string.constraint_suffix.result}"
-  parent         = var.parent
+  parent         = var.constraint_parent
   display_name   = "Enforce log_error_verbosity flag for PostgreSQL instances"
   description    = "Ensures log_error_verbosity is set to 'default'."
   action_type    = "DENY"
@@ -73,7 +73,7 @@ resource "google_org_policy_custom_constraint" "postgresql_log_error_verbosity" 
 
 resource "google_org_policy_custom_constraint" "postgresql_log_min_duration_statement" {
   name           = "custom.postgresqlLogMinDurationStatement${random_string.constraint_suffix.result}"
-  parent         = var.parent
+  parent         = var.constraint_parent
   display_name   = "Enforce log_min_duration_statement flag for PostgreSQL instances"
   description    = "Ensures log_min_duration_statement is set to '-1' (disabled)."
   action_type    = "DENY"
@@ -84,7 +84,7 @@ resource "google_org_policy_custom_constraint" "postgresql_log_min_duration_stat
 
 resource "google_org_policy_custom_constraint" "postgresql_log_min_error_statement" {
   name           = "custom.postgresqlLogMinErrorStatement${random_string.constraint_suffix.result}"
-  parent         = var.parent
+  parent         = var.constraint_parent
   display_name   = "Enforce log_min_error_statement flag for PostgreSQL instances"
   description    = "Ensures log_min_error_statement is set to 'error'."
   action_type    = "DENY"
@@ -95,7 +95,7 @@ resource "google_org_policy_custom_constraint" "postgresql_log_min_error_stateme
 
 resource "google_org_policy_custom_constraint" "postgresql_log_min_messages" {
   name           = "custom.postgresqlLogMinMessages${random_string.constraint_suffix.result}"
-  parent         = var.parent
+  parent         = var.constraint_parent
   display_name   = "Enforce log_min_messages flag for PostgreSQL instances"
   description    = "Ensures log_min_messages is set to 'warning'."
   action_type    = "DENY"
@@ -106,7 +106,7 @@ resource "google_org_policy_custom_constraint" "postgresql_log_min_messages" {
 
 resource "google_org_policy_custom_constraint" "postgresql_log_statement" {
   name           = "custom.postgresqlLogStatement${random_string.constraint_suffix.result}"
-  parent         = var.parent
+  parent         = var.constraint_parent
   display_name   = "Enforce log_statement flag for PostgreSQL instances"
   description    = "Ensures log_statement is set to 'ddl'."
   action_type    = "DENY"
@@ -139,8 +139,8 @@ resource "google_org_policy_policy" "postgresql_logging_policies" {
     postgresqlLogMinMessages          = google_org_policy_custom_constraint.postgresql_log_min_messages.name
     postgresqlLogStatement            = google_org_policy_custom_constraint.postgresql_log_statement.name
   }
-  name   = "${var.parent}/policies/${each.value}"
-  parent = var.parent
+  name   = "${var.constraint_apply_to}/policies/${each.value}"
+  parent = var.constraint_apply_to
   spec {
     rules {
       enforce = true

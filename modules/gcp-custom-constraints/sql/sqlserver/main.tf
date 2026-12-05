@@ -40,7 +40,7 @@ resource "random_string" "constraint_suffix" {
 
 resource "google_org_policy_custom_constraint" "sqlserver_external_scripts_enabled" {
   name           = "custom.sqlserverExternalScriptsEnabled${random_string.constraint_suffix.result}"
-  parent         = var.parent
+  parent         = var.constraint_parent
   display_name   = "Disable external scripts for SQL Server"
   description    = "Ensures 'external scripts enabled' is set to 'off'."
   action_type    = "DENY"
@@ -51,7 +51,7 @@ resource "google_org_policy_custom_constraint" "sqlserver_external_scripts_enabl
 
 resource "google_org_policy_custom_constraint" "sqlserver_trace_flag_3625" {
   name           = "custom.sqlserverTraceFlag3625${random_string.constraint_suffix.result}"
-  parent         = var.parent
+  parent         = var.constraint_parent
   display_name   = "Enable Trace Flag 3625 for SQL Server"
   description    = "Ensures '3625 (trace flag)' is set to 'on'."
   action_type    = "DENY"
@@ -62,7 +62,7 @@ resource "google_org_policy_custom_constraint" "sqlserver_trace_flag_3625" {
 
 resource "google_org_policy_custom_constraint" "sqlserver_contained_db_auth" {
   name           = "custom.sqlserverContainedDbAuth${random_string.constraint_suffix.result}"
-  parent         = var.parent
+  parent         = var.constraint_parent
   display_name   = "Disable contained database authentication for SQL Server"
   description    = "Ensures 'contained database authentication' is set to 'off'."
   action_type    = "DENY"
@@ -73,7 +73,7 @@ resource "google_org_policy_custom_constraint" "sqlserver_contained_db_auth" {
 
 resource "google_org_policy_custom_constraint" "sqlserver_cross_db_chaining" {
   name           = "custom.sqlserverCrossDbChaining${random_string.constraint_suffix.result}"
-  parent         = var.parent
+  parent         = var.constraint_parent
   display_name   = "Disable cross db ownership chaining for SQL Server"
   description    = "Ensures 'cross db ownership chaining' is set to 'off'."
   action_type    = "DENY"
@@ -84,7 +84,7 @@ resource "google_org_policy_custom_constraint" "sqlserver_cross_db_chaining" {
 
 resource "google_org_policy_custom_constraint" "sqlserver_remote_access" {
   name           = "custom.sqlserverRemoteAccess${random_string.constraint_suffix.result}"
-  parent         = var.parent
+  parent         = var.constraint_parent
   display_name   = "Disable remote access for SQL Server"
   description    = "Ensures 'remote access' is set to 'off'."
   action_type    = "DENY"
@@ -95,7 +95,7 @@ resource "google_org_policy_custom_constraint" "sqlserver_remote_access" {
 
 resource "google_org_policy_custom_constraint" "sqlserver_user_connections" {
   name           = "custom.sqlserverUserConnections${random_string.constraint_suffix.result}"
-  parent         = var.parent
+  parent         = var.constraint_parent
   display_name   = "Restrict user connections for SQL Server"
   description    = "Ensures 'user connections' is set to '0' (none/default)."
   action_type    = "DENY"
@@ -106,7 +106,7 @@ resource "google_org_policy_custom_constraint" "sqlserver_user_connections" {
 
 resource "google_org_policy_custom_constraint" "sqlserver_user_options" {
   name           = "custom.sqlserverUserOptions${random_string.constraint_suffix.result}"
-  parent         = var.parent
+  parent         = var.constraint_parent
   display_name   = "Restrict user options for SQL Server"
   description    = "Ensures 'user options' is set to 'none' (or empty)."
   action_type    = "DENY"
@@ -139,8 +139,8 @@ resource "google_org_policy_policy" "sqlserver_policies" {
     sqlserverUserConnections        = google_org_policy_custom_constraint.sqlserver_user_connections.name
     sqlserverUserOptions            = google_org_policy_custom_constraint.sqlserver_user_options.name
   }
-  name   = "${var.parent}/policies/${each.value}"
-  parent = var.parent
+  name   = "${var.constraint_apply_to}/policies/${each.value}"
+  parent = var.constraint_apply_to
   spec {
     rules {
       enforce = true
