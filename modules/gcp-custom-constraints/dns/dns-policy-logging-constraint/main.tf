@@ -40,7 +40,7 @@ resource "random_string" "constraint_suffix" {
 
 resource "google_org_policy_custom_constraint" "dns_policy_logging" {
   name         = "custom.dnsPolicyLogging${random_string.constraint_suffix.result}"
-  parent       = var.parent
+  parent       = var.constraint_parent
   display_name = "Enforce Cloud DNS Policy Logging"
   description  = "This constraint ensures that all Cloud DNS policies have logging enabled for security monitoring and troubleshooting purposes."
 
@@ -67,8 +67,8 @@ resource "time_sleep" "wait_for_constraint_creation" {
 }
 
 resource "google_org_policy_policy" "enforce_dns_policy_logging" {
-  name   = "${var.parent}/policies/${google_org_policy_custom_constraint.dns_policy_logging.name}"
-  parent = var.parent
+  name   = "${var.constraint_apply_to}/policies/${google_org_policy_custom_constraint.dns_policy_logging.name}"
+  parent = var.constraint_apply_to
 
   spec {
     rules {

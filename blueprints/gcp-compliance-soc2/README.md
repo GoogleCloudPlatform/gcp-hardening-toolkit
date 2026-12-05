@@ -168,14 +168,25 @@ Each module in `main.tf` is wrapped in a conditional count:
 
 ```hcl
 module "sql_mysql_constraints" {
-  count  = var.enable_sql_mysql_constraints ? 1 : 0
-  source = "../../modules/gcp-custom-constraints/sql/mysql"
-  parent = var.parent
+  count               = var.enable_sql_mysql_constraints ? 1 : 0
+  source              = "../../modules/gcp-custom-constraints/sql/mysql"
+  constraint_parent   = local.organization
+  constraint_apply_to = var.parent
 }
 ```
 
 - When `enable_sql_mysql_constraints = true`, the policies are deployed.
 - When `false`, the module and its 7-10 associated policies are skipped entirely.
+
+### Custom Constraints and `parent`
+
+Custom constraints can only be created at the organization level, while the policies that enforce them are set on `parent`. The blueprint derives the organization from `parent` automatically:
+
+- `organizations/{id}`: used as is.
+- `folders/{id}`: looked up with the `google_folder` data source (`lookup_organization = true`).
+- `projects/{project_id}`: looked up with the `google_project_ancestry` data source (requires google provider >= 6.22.0).
+
+The account that deploys the blueprint needs `orgpolicy.customConstraints.*` on that organization, and read access on the folder hierarchy (`resourcemanager.folders.get`) or the project (`resourcemanager.projects.get`) used as `parent`.
 
 ## Troubleshooting
 
@@ -206,7 +217,7 @@ terraform apply --auto-approve -parallelism=1
 
 | Name | Description | Type | Default | Required |
 |------|-------------|------|---------|:--------:|
-| `parent` | Parent resource (organizations/id, folders/id, projects/id) | `string` | n/a | yes |
+| `parent` | Parent resource (organizations/id, folders/id, projects/project_id). Use the project ID, not the number. Custom constraints are always defined in the organization that contains it | `string` | n/a | yes |
 | `project_id` | GCP project ID for API calls | `string` | n/a | yes |
 | `billing_project` | GCP billing project ID for quota | `string` | n/a | yes |
 | `enable_sql_mysql_constraints` | Enable MySQL SOC2 constraints | `bool` | `true` | no |

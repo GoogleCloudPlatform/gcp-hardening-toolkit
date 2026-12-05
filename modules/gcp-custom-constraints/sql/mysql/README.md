@@ -23,11 +23,22 @@ The constraint uses `DENY` logic to block MySQL instances that do not have the `
 
 This constraint is enabled via the `enable_sql_mysql_constraints` variable in the SOC2 blueprint.
 
+To call the module directly, pass the organization where the constraint is defined and the resource where it is enforced. Custom constraints can only be created at the organization level, but the policy that enforces them can be set on an organization, folder, or project:
+
+```hcl
+module "sql_mysql" {
+  source              = "../../modules/gcp-custom-constraints/sql/mysql"
+  constraint_parent   = "organizations/123456789012"
+  constraint_apply_to = "folders/987654321098"
+}
+```
+
 ## Inputs
 
 | Name | Description | Type | Default | Required |
 |------|-------------|------|---------|:--------:|
-| `parent` | The parent resource to attach the policy to. Format: `organizations/{id}`, `folders/{id}`, or `projects/{id}` | `string` | n/a | yes |
+| `constraint_parent` | The organization where the custom constraint is defined. Format: `organizations/{id}`. Custom constraints can only be created at the organization level | `string` | n/a | yes |
+| `constraint_apply_to` | The resource where the policy that enforces the constraint is set. Format: `organizations/{id}`, `folders/{id}`, or `projects/{id}` | `string` | n/a | yes |
 
 ## Outputs
 

@@ -40,7 +40,7 @@ resource "random_string" "constraint_suffix" {
 
 resource "google_org_policy_custom_constraint" "instance_no_ip_forwarding" {
   name         = "custom.computeInstanceNoIPForwarding${random_string.constraint_suffix.result}"
-  parent       = var.parent
+  parent       = var.constraint_parent
   display_name = "Prevent IP forwarding on Compute Engine instances"
   description  = "This constraint ensures that IP forwarding is not enabled on Compute Engine instances."
 
@@ -67,8 +67,8 @@ resource "time_sleep" "wait_for_constraint_creation" {
 }
 
 resource "google_org_policy_policy" "enforce_instance_no_ip_forwarding" {
-  name   = "${var.parent}/policies/${google_org_policy_custom_constraint.instance_no_ip_forwarding.name}"
-  parent = var.parent
+  name   = "${var.constraint_apply_to}/policies/${google_org_policy_custom_constraint.instance_no_ip_forwarding.name}"
+  parent = var.constraint_apply_to
 
   spec {
     rules {

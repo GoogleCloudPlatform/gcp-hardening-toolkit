@@ -40,7 +40,7 @@ resource "random_string" "constraint_suffix" {
 
 resource "google_org_policy_custom_constraint" "sql_ssl_enforcement" {
   name         = "custom.sqlSslEnforcement${random_string.constraint_suffix.result}"
-  parent       = var.parent
+  parent       = var.constraint_parent
   display_name = "Enforce SSL/TLS for Cloud SQL instances"
   description  = "This constraint ensures that all Cloud SQL instances are configured to allow only connections encrypted with SSL/TLS."
 
@@ -67,8 +67,8 @@ resource "time_sleep" "wait_for_constraint_creation" {
 }
 
 resource "google_org_policy_policy" "enforce_sql_ssl_enforcement" {
-  name   = "${var.parent}/policies/${google_org_policy_custom_constraint.sql_ssl_enforcement.name}"
-  parent = var.parent
+  name   = "${var.constraint_apply_to}/policies/${google_org_policy_custom_constraint.sql_ssl_enforcement.name}"
+  parent = var.constraint_apply_to
 
   spec {
     rules {

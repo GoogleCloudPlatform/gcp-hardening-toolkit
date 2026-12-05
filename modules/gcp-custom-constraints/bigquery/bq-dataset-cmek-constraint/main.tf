@@ -40,7 +40,7 @@ resource "random_string" "constraint_suffix" {
 
 resource "google_org_policy_custom_constraint" "bq_dataset_cmek" {
   name         = "custom.bqDatasetCMEK${random_string.constraint_suffix.result}"
-  parent       = var.parent
+  parent       = var.constraint_parent
   display_name = "Enforce default CMEK encryption on BigQuery datasets"
   description  = "This constraint ensures that all BigQuery datasets have a default Customer-Managed Encryption Key (CMEK) configured for new tables."
 
@@ -67,8 +67,8 @@ resource "time_sleep" "wait_for_constraint_creation" {
 }
 
 resource "google_org_policy_policy" "enforce_bq_dataset_cmek" {
-  name   = "${var.parent}/policies/${google_org_policy_custom_constraint.bq_dataset_cmek.name}"
-  parent = var.parent
+  name   = "${var.constraint_apply_to}/policies/${google_org_policy_custom_constraint.bq_dataset_cmek.name}"
+  parent = var.constraint_apply_to
 
   spec {
     rules {

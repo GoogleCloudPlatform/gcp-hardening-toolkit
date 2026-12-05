@@ -40,7 +40,7 @@ resource "random_string" "constraint_suffix" {
 
 resource "google_org_policy_custom_constraint" "mysql_skip_show_database" {
   name         = "custom.mysqlSkipShowDatabase${random_string.constraint_suffix.result}"
-  parent       = var.parent
+  parent       = var.constraint_parent
   display_name = "Enforce skip_show_database flag for MySQL instances"
   description  = "This constraint ensures that Cloud SQL MySQL instances have the 'skip_show_database' flag set to 'on'."
 
@@ -60,8 +60,8 @@ resource "time_sleep" "wait_for_mysql_constraint" {
 }
 
 resource "google_org_policy_policy" "mysql_skip_show_database" {
-  name   = "${var.parent}/policies/${google_org_policy_custom_constraint.mysql_skip_show_database.name}"
-  parent = var.parent
+  name   = "${var.constraint_apply_to}/policies/${google_org_policy_custom_constraint.mysql_skip_show_database.name}"
+  parent = var.constraint_apply_to
 
   spec {
     rules {
