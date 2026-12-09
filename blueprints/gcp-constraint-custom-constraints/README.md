@@ -101,9 +101,10 @@ Each module in `main.tf` uses a `count` parameter tied to a boolean variable:
 
 ```hcl
 module "dnssec_enabled_constraint" {
-  count  = var.enable_dns_constraint ? 1 : 0  # Only creates if true
-  source = "./modules/dns/dnssec-enabled-constraint"
-  parent = var.parent
+  count               = var.enable_dns_constraint ? 1 : 0  # Only creates if true
+  source              = "./modules/dns/dnssec-enabled-constraint"
+  constraint_parent   = local.organization
+  constraint_apply_to = var.parent
 }
 ```
 
@@ -225,7 +226,7 @@ Constraint: custom.constraintNameXXXX violated
 
 | Name | Description | Type | Default | Required |
 |------|-------------|------|---------|:--------:|
-| `parent` | The parent resource to attach policies to. Format: `organizations/{id}`, `folders/{id}`, or `projects/{id}` | `string` | n/a | yes |
+| `parent` | The parent resource to attach policies to. Format: `organizations/{id}`, `folders/{id}`, or `projects/{project_id}` (project ID, not number). Custom constraints are always defined in the organization that contains it | `string` | n/a | yes |
 | `project_id` | GCP project ID for API calls | `string` | n/a | yes |
 | `billing_project` | GCP billing project ID for quota | `string` | n/a | yes |
 | `enable_dns_constraint` | Enable DNSSEC custom constraint | `bool` | `true` | no |
@@ -246,7 +247,7 @@ Constraint: custom.constraintNameXXXX violated
 | Name | Version |
 |------|---------|
 | terraform | >= 1.0 |
-| google | >= 5.45.2 |
+| google | >= 6.22.0 |
 | time | ~> 0.11.1 |
 | random | >= 3.0.0 |
 
@@ -260,6 +261,12 @@ The service account or user deploying these constraints needs:
 
 Typically granted via:
 - `roles/orgpolicy.policyAdmin` at the organization/folder/project level
+
+Custom constraints can only be created at the organization level, so `orgpolicy.customConstraints.*` is always needed on the organization that contains `parent`, even when `parent` is a folder or a project.
+
+When `parent` is a folder or a project, the organization is looked up automatically, which also needs read access on the hierarchy:
+- `resourcemanager.folders.get` on the folder and its parent folders (folder `parent`)
+- `resourcemanager.projects.get` on the project (project `parent`)
 
 ## Troubleshooting
 

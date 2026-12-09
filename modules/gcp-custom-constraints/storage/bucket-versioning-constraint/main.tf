@@ -40,7 +40,7 @@ resource "random_string" "constraint_suffix" {
 
 resource "google_org_policy_custom_constraint" "bucket_versioning" {
   name         = "custom.storageBucketVersioning${random_string.constraint_suffix.result}"
-  parent       = var.parent
+  parent       = var.constraint_parent
   display_name = "Enforce Cloud Storage bucket object versioning"
   description  = "This constraint ensures that all Cloud Storage buckets have object versioning enabled."
 
@@ -67,8 +67,8 @@ resource "time_sleep" "wait_for_constraint_creation" {
 }
 
 resource "google_org_policy_policy" "enforce_bucket_versioning" {
-  name   = "${var.parent}/policies/${google_org_policy_custom_constraint.bucket_versioning.name}"
-  parent = var.parent
+  name   = "${var.constraint_apply_to}/policies/${google_org_policy_custom_constraint.bucket_versioning.name}"
+  parent = var.constraint_apply_to
 
   spec {
     rules {

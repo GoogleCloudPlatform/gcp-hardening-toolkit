@@ -40,7 +40,7 @@ resource "random_string" "constraint_suffix" {
 
 resource "google_org_policy_custom_constraint" "iam_no_public_bindings" {
   name         = "custom.iamNoPublicBindings${random_string.constraint_suffix.result}"
-  parent       = var.parent
+  parent       = var.constraint_parent
   display_name = "Prevent public IAM bindings (allUsers, allAuthenticatedUsers)"
   description  = "This constraint prevents the use of allUsers and allAuthenticatedUsers in IAM allow policies across the organization."
 
@@ -67,8 +67,8 @@ resource "time_sleep" "wait_for_constraint_creation" {
 }
 
 resource "google_org_policy_policy" "enforce_iam_no_public_bindings" {
-  name   = "${var.parent}/policies/${google_org_policy_custom_constraint.iam_no_public_bindings.name}"
-  parent = var.parent
+  name   = "${var.constraint_apply_to}/policies/${google_org_policy_custom_constraint.iam_no_public_bindings.name}"
+  parent = var.constraint_apply_to
 
   spec {
     rules {

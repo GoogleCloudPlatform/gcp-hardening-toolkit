@@ -34,11 +34,22 @@ This module is invoked when you set the corresponding variable to `true` in the 
 enable_compute_backend_service_logging_constraint = true
 ```
 
+To call the module directly, pass the organization where the constraint is defined and the resource where it is enforced. Custom constraints can only be created at the organization level, but the policy that enforces them can be set on an organization, folder, or project:
+
+```hcl
+module "backend_service_logging" {
+  source              = "../../modules/gcp-custom-constraints/compute/backend-service-logging-constraint"
+  constraint_parent   = "organizations/123456789012"
+  constraint_apply_to = "folders/987654321098"
+}
+```
+
 ## Inputs
 
 | Name | Description | Type | Default | Required |
 |------|-------------|------|---------|:--------:|
-| `parent` | The parent resource to attach the policy to. Format: `organizations/{id}`, `folders/{id}`, or `projects/{id}` | `string` | n/a | yes |
+| `constraint_parent` | The organization where the custom constraint is defined. Format: `organizations/{id}`. Custom constraints can only be created at the organization level | `string` | n/a | yes |
+| `constraint_apply_to` | The resource where the policy that enforces the constraint is set. Format: `organizations/{id}`, `folders/{id}`, or `projects/{id}` | `string` | n/a | yes |
 
 ## Outputs
 

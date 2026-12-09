@@ -26,7 +26,7 @@ variable "billing_project" {
 
 variable "parent" {
   type        = string
-  description = "The parent resource to attach the policy to. Must be in the format 'organizations/{organization_id}', 'folders/{folder_id}', or 'projects/{project_id}'."
+  description = "The parent resource to attach the policy to. Must be in the format 'organizations/{organization_id}', 'folders/{folder_id}', or 'projects/{project_id}' (project ID, not project number). Custom constraints are always defined in the organization that contains it."
 }
 
 variable "enable_sql_mysql_constraints" {

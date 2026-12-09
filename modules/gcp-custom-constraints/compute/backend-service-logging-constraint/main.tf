@@ -40,7 +40,7 @@ resource "random_string" "suffix" {
 
 resource "google_org_policy_custom_constraint" "enforce_backend_service_logging" {
   name         = "custom.computeBackendServiceLogging${random_string.suffix.result}"
-  parent       = var.parent
+  parent       = var.constraint_parent
   display_name = "Enforce Backend Service Logging"
   description  = "This custom constraint ensures that all Backend Services have logging enabled."
 
@@ -68,8 +68,8 @@ resource "time_sleep" "wait_for_constraint_creation" {
 }
 
 resource "google_org_policy_policy" "enforce_backend_service_logging" {
-  name   = "${var.parent}/policies/${google_org_policy_custom_constraint.enforce_backend_service_logging.name}"
-  parent = var.parent
+  name   = "${var.constraint_apply_to}/policies/${google_org_policy_custom_constraint.enforce_backend_service_logging.name}"
+  parent = var.constraint_apply_to
 
   spec {
     rules {

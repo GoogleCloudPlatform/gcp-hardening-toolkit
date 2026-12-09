@@ -40,7 +40,7 @@ resource "random_string" "constraint_suffix" {
 
 resource "google_org_policy_custom_constraint" "instance_no_default_sa" {
   name         = "custom.computeInstanceNoDefaultSA${random_string.constraint_suffix.result}"
-  parent       = var.parent
+  parent       = var.constraint_parent
   display_name = "Prevent instances from using default Compute Engine service account"
   description  = "This constraint ensures that Compute Engine instances do not use the default Compute Engine service account."
 
@@ -67,8 +67,8 @@ resource "time_sleep" "wait_for_constraint_creation" {
 }
 
 resource "google_org_policy_policy" "enforce_instance_no_default_sa" {
-  name   = "${var.parent}/policies/${google_org_policy_custom_constraint.instance_no_default_sa.name}"
-  parent = var.parent
+  name   = "${var.constraint_apply_to}/policies/${google_org_policy_custom_constraint.instance_no_default_sa.name}"
+  parent = var.constraint_apply_to
 
   spec {
     rules {

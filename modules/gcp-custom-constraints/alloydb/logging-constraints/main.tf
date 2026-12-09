@@ -40,7 +40,7 @@ resource "random_string" "constraint_suffix" {
 
 resource "google_org_policy_custom_constraint" "alloydb_log_error_verbosity" {
   name           = "custom.alloydbLogErrorVerbosity${random_string.constraint_suffix.result}"
-  parent         = var.parent
+  parent         = var.constraint_parent
   display_name   = "Enforce log_error_verbosity flag for AlloyDB instances"
   description    = "Ensures log_error_verbosity is set to 'default'."
   action_type    = "DENY"
@@ -51,7 +51,7 @@ resource "google_org_policy_custom_constraint" "alloydb_log_error_verbosity" {
 
 resource "google_org_policy_custom_constraint" "alloydb_log_min_error_statement" {
   name           = "custom.alloydbLogMinErrorStatement${random_string.constraint_suffix.result}"
-  parent         = var.parent
+  parent         = var.constraint_parent
   display_name   = "Enforce log_min_error_statement flag for AlloyDB instances"
   description    = "Ensures log_min_error_statement is set to 'error'."
   action_type    = "DENY"
@@ -62,7 +62,7 @@ resource "google_org_policy_custom_constraint" "alloydb_log_min_error_statement"
 
 resource "google_org_policy_custom_constraint" "alloydb_log_min_messages" {
   name           = "custom.alloydbLogMinMessages${random_string.constraint_suffix.result}"
-  parent         = var.parent
+  parent         = var.constraint_parent
   display_name   = "Enforce log_min_messages flag for AlloyDB instances"
   description    = "Ensures log_min_messages is set to 'warning'."
   action_type    = "DENY"
@@ -87,8 +87,8 @@ resource "google_org_policy_policy" "enforce_alloydb_logging_constraints" {
     log_min_error_statement = google_org_policy_custom_constraint.alloydb_log_min_error_statement.name
     log_min_messages        = google_org_policy_custom_constraint.alloydb_log_min_messages.name
   }
-  name   = "${var.parent}/policies/${each.value}"
-  parent = var.parent
+  name   = "${var.constraint_apply_to}/policies/${each.value}"
+  parent = var.constraint_apply_to
 
   spec {
     rules {
