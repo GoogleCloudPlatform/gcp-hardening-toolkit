@@ -62,3 +62,9 @@ variable "trusted_image_projects" {
   description = "The list of allowed trusted image projects."
   default     = ["projects/approved-projects-ids"]
 }
+
+variable "denied_non_cmek_services" {
+  type        = list(string)
+  description = "List of services to restrict from using non-CMEK encryption (constraints/gcp.restrictNonCmekServices). Example: ['storage.googleapis.com', 'bigquery.googleapis.com']. When empty (default), the constraint is not enforced, because an empty deny list is rejected by the API."
+  default     = []
+}

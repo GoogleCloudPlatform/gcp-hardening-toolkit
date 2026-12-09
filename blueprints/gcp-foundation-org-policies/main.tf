@@ -37,6 +37,7 @@ module "org_policies" {
   essential_contacts_domains_to_allow = var.essential_contacts_domains_to_allow
   allowed_resource_locations          = var.allowed_resource_locations
   trusted_image_projects              = var.trusted_image_projects
+  denied_non_cmek_services            = var.denied_non_cmek_services
 }
 
 resource "google_access_context_manager_access_policy" "access_policy" {

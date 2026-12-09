@@ -24,8 +24,13 @@ run "defaults_enforce_all_policies" {
   }
 
   assert {
-    condition     = length(output.enforced_list_policies) == 9
-    error_message = "All 9 list policies should be enforced by default."
+    condition     = length(output.enforced_list_policies) == 8
+    error_message = "All list policies except gcp.restrictNonCmekServices should be enforced by default."
+  }
+
+  assert {
+    condition     = length(module.restrict_non_cmek_services) == 0
+    error_message = "gcp.restrictNonCmekServices must not be enforced with an empty denied_non_cmek_services (the API rejects an empty deny list)."
   }
 
   assert {
@@ -65,6 +70,25 @@ run "subset_enforces_only_selected_policies" {
   assert {
     condition     = output.enforced_list_policies == tolist(["iam.allowedPolicyMemberDomains"])
     error_message = "enforced_list_policies should only report the selected policy."
+  }
+}
+
+# The CMEK constraint is enforced as soon as at least one service is listed.
+run "cmek_enforced_when_services_listed" {
+  command = plan
+
+  variables {
+    denied_non_cmek_services = ["storage.googleapis.com"]
+  }
+
+  assert {
+    condition     = length(module.restrict_non_cmek_services) == 1
+    error_message = "gcp.restrictNonCmekServices should be enforced when denied_non_cmek_services is not empty."
+  }
+
+  assert {
+    condition     = length(output.enforced_list_policies) == 9 && contains(output.enforced_list_policies, "gcp.restrictNonCmekServices")
+    error_message = "enforced_list_policies should report all 9 list policies, including gcp.restrictNonCmekServices."
   }
 }
 
