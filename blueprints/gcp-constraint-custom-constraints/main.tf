@@ -18,7 +18,7 @@ terraform {
   required_providers {
     google = {
       source  = "hashicorp/google"
-      version = ">= 5.45.2"
+      version = ">= 6.22.0"
     }
     time = {
       source  = "hashicorp/time"
@@ -35,13 +35,43 @@ provider "google" {
   user_project_override = true
   billing_project       = var.billing_project
 }
+
+# Custom constraints can only be defined at the organization level, while the
+# policies that enforce them are set on var.parent. The organization is derived
+# from var.parent, so no extra input is needed.
+locals {
+  parent_type = split("/", var.parent)[0]
+  parent_id   = split("/", var.parent)[1]
+}
+
+data "google_folder" "parent" {
+  count               = local.parent_type == "folders" ? 1 : 0
+  folder              = var.parent
+  lookup_organization = true
+}
+
+data "google_project_ancestry" "parent" {
+  count   = local.parent_type == "projects" ? 1 : 0
+  project = local.parent_id
+}
+
+locals {
+  project_org_id = try(data.google_project_ancestry.parent[0].org_id, null)
+
+  organization = (
+    local.parent_type == "organizations" ? var.parent :
+    local.parent_type == "folders" ? one(data.google_folder.parent[*].organization) :
+    local.project_org_id != null && local.project_org_id != "" ? "organizations/${local.project_org_id}" : null
+  )
+}
 module "dns_dnssec_enabled_constraint" {
 
   count = var.enable_dns_constraint ? 1 : 0
 
   source = "../../modules/gcp-custom-constraints/dns/dnssec-enabled-constraint"
 
-  parent = var.parent
+  constraint_parent   = local.organization
+  constraint_apply_to = var.parent
 
 }
 
@@ -51,7 +81,8 @@ module "dns_policy_logging_constraint" {
 
   source = "../../modules/gcp-custom-constraints/dns/dns-policy-logging-constraint"
 
-  parent = var.parent
+  constraint_parent   = local.organization
+  constraint_apply_to = var.parent
 
 }
 
@@ -63,7 +94,8 @@ module "storage_bucket_versioning_constraint" {
 
   source = "../../modules/gcp-custom-constraints/storage/bucket-versioning-constraint"
 
-  parent = var.parent
+  constraint_parent   = local.organization
+  constraint_apply_to = var.parent
 
 }
 
@@ -75,7 +107,8 @@ module "vpc_private_google_access_constraint" {
 
   source = "../../modules/gcp-custom-constraints/vpc/private-google-access-constraint"
 
-  parent = var.parent
+  constraint_parent   = local.organization
+  constraint_apply_to = var.parent
 
 }
 
@@ -85,7 +118,8 @@ module "vpc_custom_mode_vpc_constraint" {
 
   source = "../../modules/gcp-custom-constraints/vpc/custom-mode-vpc-constraint"
 
-  parent = var.parent
+  constraint_parent   = local.organization
+  constraint_apply_to = var.parent
 
 }
 
@@ -95,7 +129,8 @@ module "compute_backend_service_logging_constraint" {
 
   source = "../../modules/gcp-custom-constraints/compute/backend-service-logging-constraint"
 
-  parent = var.parent
+  constraint_parent   = local.organization
+  constraint_apply_to = var.parent
 
 }
 
@@ -105,7 +140,8 @@ module "compute_firewall_policy_logging_constraint" {
 
   source = "../../modules/gcp-custom-constraints/compute/firewall-logging-constraint"
 
-  parent = var.parent
+  constraint_parent   = local.organization
+  constraint_apply_to = var.parent
 
 }
 
@@ -115,30 +151,35 @@ module "compute_firewall_no_public_access_constraint" {
 
   source = "../../modules/gcp-custom-constraints/compute/firewall-no-public-access-constraint"
 
-  parent = var.parent
+  constraint_parent   = local.organization
+  constraint_apply_to = var.parent
 
 }
 
 module "iam_no_public_bindings_constraint" {
-  count  = var.enable_iam_no_public_bindings_constraint ? 1 : 0
-  source = "../../modules/gcp-custom-constraints/iam/no-public-bindings-constraint"
-  parent = var.parent
+  count               = var.enable_iam_no_public_bindings_constraint ? 1 : 0
+  source              = "../../modules/gcp-custom-constraints/iam/no-public-bindings-constraint"
+  constraint_parent   = local.organization
+  constraint_apply_to = var.parent
 }
 
 module "sql_ssl_enforcement_constraint" {
-  count  = var.enable_sql_ssl_enforcement_constraint ? 1 : 0
-  source = "../../modules/gcp-custom-constraints/sql/sql-ssl-enforcement-constraint"
-  parent = var.parent
+  count               = var.enable_sql_ssl_enforcement_constraint ? 1 : 0
+  source              = "../../modules/gcp-custom-constraints/sql/sql-ssl-enforcement-constraint"
+  constraint_parent   = local.organization
+  constraint_apply_to = var.parent
 }
 
 module "storage_locked_retention_constraint" {
-  count  = var.enable_storage_locked_retention_constraint ? 1 : 0
-  source = "../../modules/gcp-custom-constraints/storage/gcs-locked-retention-constraint"
-  parent = var.parent
+  count               = var.enable_storage_locked_retention_constraint ? 1 : 0
+  source              = "../../modules/gcp-custom-constraints/storage/gcs-locked-retention-constraint"
+  constraint_parent   = local.organization
+  constraint_apply_to = var.parent
 }
 
 module "alloydb_private_ip_constraint" {
-  count  = var.enable_alloydb_private_ip_constraint ? 1 : 0
-  source = "../../modules/gcp-custom-constraints/alloydb/private-ip-constraint"
-  parent = var.parent
+  count               = var.enable_alloydb_private_ip_constraint ? 1 : 0
+  source              = "../../modules/gcp-custom-constraints/alloydb/private-ip-constraint"
+  constraint_parent   = local.organization
+  constraint_apply_to = var.parent
 }

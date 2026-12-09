@@ -40,7 +40,7 @@ resource "random_string" "constraint_suffix" {
 
 resource "google_org_policy_custom_constraint" "dataproc_cmek" {
   name         = "custom.dataprocClusterCMEK${random_string.constraint_suffix.result}"
-  parent       = var.parent
+  parent       = var.constraint_parent
   display_name = "Enforce CMEK encryption on Dataproc cluster persistent disks"
   description  = "This constraint ensures that all Dataproc clusters use Customer-Managed Encryption Keys (CMEK) for persistent disk encryption."
 
@@ -67,8 +67,8 @@ resource "time_sleep" "wait_for_constraint_creation" {
 }
 
 resource "google_org_policy_policy" "enforce_dataproc_cmek" {
-  name   = "${var.parent}/policies/${google_org_policy_custom_constraint.dataproc_cmek.name}"
-  parent = var.parent
+  name   = "${var.constraint_apply_to}/policies/${google_org_policy_custom_constraint.dataproc_cmek.name}"
+  parent = var.constraint_apply_to
 
   spec {
     rules {

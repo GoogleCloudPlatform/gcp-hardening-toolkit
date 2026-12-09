@@ -40,7 +40,7 @@ resource "random_string" "constraint_suffix" {
 
 resource "google_org_policy_custom_constraint" "dnssec_enabled" {
   name         = "custom.dnssecEnabled${random_string.constraint_suffix.result}"
-  parent       = var.parent
+  parent       = var.constraint_parent
   display_name = "DNSSEC should be Enabled for Cloud DNS"
   description  = "This custom constraint ensures that DNSSEC is enabled for all Cloud DNS managed zones."
 
@@ -64,8 +64,8 @@ resource "time_sleep" "wait_for_constraint_creation" {
 }
 
 resource "google_org_policy_policy" "enforce_dnssec_enabled" {
-  name   = "${var.parent}/policies/${google_org_policy_custom_constraint.dnssec_enabled.name}"
-  parent = var.parent
+  name   = "${var.constraint_apply_to}/policies/${google_org_policy_custom_constraint.dnssec_enabled.name}"
+  parent = var.constraint_apply_to
 
   spec {
     rules {

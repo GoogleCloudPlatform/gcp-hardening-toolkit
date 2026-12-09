@@ -40,7 +40,7 @@ resource "random_string" "constraint_suffix" {
 
 resource "google_org_policy_custom_constraint" "private_google_access" {
   name         = "custom.computePrivateGoogleAccess${random_string.constraint_suffix.result}"
-  parent       = var.parent
+  parent       = var.constraint_parent
   display_name = "Enforce private Google access on subnets"
   description  = "This custom constraint ensures that all subnets have private Google access enabled."
 
@@ -68,8 +68,8 @@ resource "time_sleep" "wait_for_constraint_creation" {
 }
 
 resource "google_org_policy_policy" "enforce_private_google_access" {
-  name   = "${var.parent}/policies/${google_org_policy_custom_constraint.private_google_access.name}"
-  parent = var.parent
+  name   = "${var.constraint_apply_to}/policies/${google_org_policy_custom_constraint.private_google_access.name}"
+  parent = var.constraint_apply_to
 
   spec {
     rules {

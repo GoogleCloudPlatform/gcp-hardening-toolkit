@@ -40,7 +40,7 @@ resource "random_string" "constraint_suffix" {
 
 resource "google_org_policy_custom_constraint" "dnssec_no_rsasha1" {
   name         = "custom.dnssecNoRSASHA1${random_string.constraint_suffix.result}"
-  parent       = var.parent
+  parent       = var.constraint_parent
   display_name = "Prevent use of deprecated RSASHA1 algorithm for DNSSEC"
   description  = "This constraint ensures that Cloud DNS managed zones do not use the deprecated RSASHA1 algorithm for DNSSEC signing."
 
@@ -67,8 +67,8 @@ resource "time_sleep" "wait_for_constraint_creation" {
 }
 
 resource "google_org_policy_policy" "enforce_dnssec_no_rsasha1" {
-  name   = "${var.parent}/policies/${google_org_policy_custom_constraint.dnssec_no_rsasha1.name}"
-  parent = var.parent
+  name   = "${var.constraint_apply_to}/policies/${google_org_policy_custom_constraint.dnssec_no_rsasha1.name}"
+  parent = var.constraint_apply_to
 
   spec {
     rules {

@@ -40,7 +40,7 @@ resource "random_string" "constraint_suffix" {
 
 resource "google_org_policy_custom_constraint" "custom_mode_vpc" {
   name         = "custom.computeCustomModeVPC${random_string.constraint_suffix.result}"
-  parent       = var.parent
+  parent       = var.constraint_parent
   display_name = "Enforce custom mode VPC networks"
   description  = "This custom constraint ensures that all VPC networks are created in custom mode."
 
@@ -67,8 +67,8 @@ resource "time_sleep" "wait_for_constraint_creation" {
 }
 
 resource "google_org_policy_policy" "enforce_custom_mode_vpc" {
-  name   = "${var.parent}/policies/${google_org_policy_custom_constraint.custom_mode_vpc.name}"
-  parent = var.parent
+  name   = "${var.constraint_apply_to}/policies/${google_org_policy_custom_constraint.custom_mode_vpc.name}"
+  parent = var.constraint_apply_to
 
   spec {
     rules {
