@@ -33,6 +33,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any
 
@@ -301,7 +302,7 @@ def load_cspr_findings(
                         "Id",
                         "row_id",
                         "row id",
-                    ]
+                    ],
                 )
             )
             row_index = i + 2  # 1-based index including CSV header
@@ -400,7 +401,8 @@ def verify_and_sanitize_links(markdown_text: str) -> str:
     def link_replacer(match: re.Match[str]) -> str:
         title = match.group(1)
         url = match.group(2)
-        if not url.startswith("https://cloud.google.com"):
+        parsed = urllib.parse.urlparse(url)
+        if parsed.scheme != "https" or parsed.hostname != "cloud.google.com":
             return match.group(0)
 
         is_valid = False
@@ -411,11 +413,14 @@ def verify_and_sanitize_links(markdown_text: str) -> str:
                 method="HEAD",
             )
             with urllib.request.urlopen(req, timeout=1.5, context=ctx) as resp:
-                final_url = resp.url.rstrip("/")
+                final_parsed = urllib.parse.urlparse(resp.url)
+                final_path = final_parsed.path.rstrip("/")
                 if (
                     resp.status == 200
-                    and not final_url.endswith("/docs")
-                    and final_url != "https://cloud.google.com"
+                    and final_parsed.scheme == "https"
+                    and final_parsed.hostname == "cloud.google.com"
+                    and final_path
+                    and final_path != "/docs"
                 ):
                     is_valid = True
         except (OSError, ValueError, urllib.error.URLError):
