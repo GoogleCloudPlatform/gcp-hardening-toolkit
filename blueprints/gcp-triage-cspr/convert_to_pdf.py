@@ -104,7 +104,7 @@ def convert_md_to_html(md_path: str, css_path: str, html_path: str) -> bool:
         "content=\"default-src 'none'; script-src 'none'; object-src 'none'; "
         "base-uri 'none'; form-action 'none'; style-src 'self' 'unsafe-inline' "
         "https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
-        "img-src data:;\">\n"
+        'img-src data:;">\n'
     )
     css_abs = os.path.abspath(css_path)
     css_arg = os.path.relpath(css_abs, css_dir)
