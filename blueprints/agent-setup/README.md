@@ -6,7 +6,7 @@ This blueprint deploys the least-privilege infrastructure (Service Account, IAM 
 
 Before deploying, make sure you have the right tools and access.
 
-* **Tools:** Terraform >= 1.3.0, `gcloud` CLI, and `bq` CLI.
+* **Tools:** Terraform >= 1.3.0, `gcloud` CLI, `bq` CLI, Node.js (`npx` for the Cloud Storage MCP server), and **Google Antigravity** (Antigravity CLI `agy` or an Antigravity IDE Extension).
 * **Permissions:** You need `Owner` or `IAM Admin` on the target GCP project to create the Service Account and custom roles.
 * **APIs:** The Identity and Access Management (IAM) and Cloud Resource Manager APIs must be enabled.
 
@@ -59,4 +59,4 @@ You will use one of the two included bash scripts to dump your environment data.
 * **`export_org_state.sh`**: Dumps CAI and SCC data for the entire organization.
 
 ### Phase B: Agent Execution
-Finally, the output will provide the commands to configure Service Account Impersonation and execute the Hardening Agent against the telemetry you just exported. Follow those terminal commands to start the analysis.
+Finally, the output will provide the commands to configure Service Account Impersonation, set your ADC quota project (`gcloud auth application-default set-quota-project`), export `GOOGLE_CLOUD_PROJECT`, and launch the Hardening Agent using **Google Antigravity** — either via the Antigravity CLI (`agy`) or by opening the repository in an IDE with the Google Antigravity extension installed.

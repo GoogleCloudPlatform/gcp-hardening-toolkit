@@ -83,6 +83,3 @@ workspace/inputs/*
 !workspace/inputs/.gitkeep
 workspace/outputs/*
 !workspace/outputs/.gitkeep
-
-# Local Agent Scripts (uncommitted)
-agent/scripts/

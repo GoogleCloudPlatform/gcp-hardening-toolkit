@@ -40,9 +40,13 @@ output "setup_instructions" {
    For an entire organization (replace YOUR_ORG_ID):
    ./export_org_state.sh ${var.project_id} ${google_bigquery_dataset.agent_telemetry[0].dataset_id} ${google_storage_bucket.agent_state.name} YOUR_ORG_ID
 
-2. Run the agent using Service Account Impersonation (No keys needed!):
+2. Authenticate using Service Account Impersonation (No keys needed!):
    gcloud auth application-default login --impersonate-service-account=${google_service_account.agent_sa.email}
+   gcloud auth application-default set-quota-project ${var.project_id}
    export GOOGLE_CLOUD_PROJECT="${var.project_id}"
-   gemini
+
+3. Run the Hardening Agent with Google Antigravity from the repository root:
+   - Antigravity CLI:       agy
+   - Antigravity Extension: Open this repository in your IDE (VS Code, JetBrains, etc.) with the Google Antigravity extension installed.
 EOF
 }

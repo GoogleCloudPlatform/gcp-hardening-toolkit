@@ -119,3 +119,14 @@ pre-commit run --all-files
 ```
 
 If you encounter any "secrets" violations that are false positives (e.g., example values in configuration files), please do not bypass the check. Instead, ensure the baseline matches the expected state or discuss it in the Pull Request.
+
+### Validating Antigravity Plugin Changes
+
+If your Pull Request modifies any Antigravity plugin or agent files inside `.agents/plugins/hardening-agent/`:
+
+1. Increment the semantic `version` field in `.agents/plugins/hardening-agent/plugin.json` (enforced by `.github/workflows/update-version.yml`).
+2. Validate the plugin manifest, skills, and MCP server configuration locally with the Antigravity CLI:
+
+```bash
+agy plugin validate .agents/plugins/hardening-agent
+```
