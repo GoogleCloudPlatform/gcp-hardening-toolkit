@@ -18,7 +18,7 @@ Use this skill to investigate a live Google Cloud environment using exported tel
 
 1. **Data Verification**:
    - Use the `bigquery` (`hardening-agent_bigquery`) MCP server (`list_dataset_ids` / `list_datasets` and `list_table_ids` / `list_tables`) to verify that the expected Cloud Asset Inventory (CAI) telemetry dataset exists in the target GCP project (typically named `ght_agent_bq_<project_id>` or `hardening_agent_cai_state`).
-   - Use the `storage` (`hardening-agent_storage`) MCP server to verify whether exported SCC findings JSON files (`scc_findings_*.json`) or Terraform `.tfstate` files are available in the agent state bucket (`ght-agent-cs-<project_id>`).
+   - Use the `storage` (`hardening-agent_storage`) MCP server to verify whether exported SCC findings JSON files (`scc_findings_*.json`) or sanitized IaC resource inventories are available in the agent state bucket (`ght-agent-cs-<project_id>`).
 
 2. **Bootstrapping (If Telemetry Is Missing)**:
    - If no BigQuery telemetry dataset or exported tables are found, instruct the user to deploy `blueprints/agent-setup/` and run the state exporter scripts:
@@ -52,7 +52,7 @@ Use this skill to investigate a live Google Cloud environment using exported tel
    - Proactively clarify the user's hardening scope, compliance framework, and risk tolerance before generating changes (for example: targeting CIS 2.0 / HIPAA / SOC2, scoping org policies to non-production folders first, or identifying production workloads that cannot tolerate network changes).
 
 3. **Terraform State Reconciliation**:
-   - Inspect `.tfstate` files in Cloud Storage (when available) to correlate live assets with existing Terraform-managed infrastructure so recommended hardening controls are additive and avoid drift or pipeline disruption.
+   - Reconcile live assets against a pre-sanitized Terraform resource list (e.g., `terraform state list` or resource type/name/ID summaries with `attributes` and `sensitive_attributes` stripped) so recommended hardening controls are additive and avoid drift. **Never read raw `.tfstate` files directly into LLM context**, as they often contain plaintext passwords, keys, and tokens.
 
 ---
 

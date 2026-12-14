@@ -23,7 +23,7 @@ By default, both scripts read inputs from `workspace/inputs/` and write generate
 ## Prerequisites
 
 * **Python >= 3.10** (and optionally [`uv`](https://github.com/astral-sh/uv) for zero-setup execution via PEP 723 inline script metadata or `pyproject.toml`).
-* **Google Cloud Authentication (ADC):** Authenticated via `gcloud auth application-default login` (or Service Account impersonation) with Vertex AI access on your target project.
+* **Google Cloud Authentication (ADC):** Authenticated via `gcloud auth application-default login` (or Service Account impersonation) with the Vertex AI API (`aiplatform.googleapis.com`) enabled and **`roles/aiplatform.user`** (`aiplatform.endpoints.predict`) granted on your target project. Note that `hardening-agent-sa` from `blueprints/agent-setup/` does **not** include `roles/aiplatform.user` by default.
 * **For HTML & PDF Export (`convert_to_pdf.py` / `--pdf`):** [`pandoc`](https://pandoc.org/) and **Google Chrome** or **Chromium** installed locally.
 
 ---
@@ -39,10 +39,11 @@ Place your CSPR Dashboard CSV file in `workspace/inputs/` (auto-detected) or pas
 uv run --script blueprints/gcp-triage-cspr/generate_remediation_plan.py --pdf
 
 # Specify CSV, project, Service Account impersonation, and batch limit (resumable)
+# Omit --impersonate-sa if ADC was already configured with --impersonate-service-account.
 uv run --script blueprints/gcp-triage-cspr/generate_remediation_plan.py \
   --csv workspace/inputs/cspr-dashboard.csv \
   --project YOUR_GCP_PROJECT_ID \
-  --impersonate-sa hardening-agent-sa@YOUR_GCP_PROJECT_ID.iam.gserviceaccount.com \
+  --impersonate-sa YOUR_VERTEX_AI_SA@YOUR_GCP_PROJECT_ID.iam.gserviceaccount.com \
   --limit 10
 ```
 

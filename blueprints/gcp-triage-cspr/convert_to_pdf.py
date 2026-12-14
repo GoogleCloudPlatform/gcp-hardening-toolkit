@@ -6,11 +6,14 @@ and print-ready PDF using Pandoc and Headless Chrome/Chromium.
 """
 
 import argparse
+import contextlib
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
+from pathlib import Path
 
 
 def find_repo_root(start_dir: str) -> str:
@@ -85,34 +88,51 @@ def convert_md_to_html(md_path: str, css_path: str, html_path: str) -> bool:
         )
         return False
 
+    if not os.path.isfile(css_path):
+        print(f"[ERROR] CSS stylesheet not found: {css_path}", file=sys.stderr)
+        return False
+
     css_dir = os.path.dirname(os.path.abspath(html_path))
     if css_dir:
         os.makedirs(css_dir, exist_ok=True)
-    target_css_in_out_dir = os.path.join(css_dir, os.path.basename(css_path))
 
-    if os.path.abspath(css_path) != os.path.abspath(
-        target_css_in_out_dir
-    ) and os.path.exists(css_path):
-        shutil.copy2(css_path, target_css_in_out_dir)
-
-    css_relative_name = os.path.basename(css_path)
-
-    cmd = [
-        pandoc_bin,
-        "-f",
-        "gfm-yaml_metadata_block",
-        "-c",
-        css_relative_name,
-        os.path.abspath(md_path),
-        "-s",
-        "-o",
-        os.path.abspath(html_path),
-    ]
+    csp_meta = (
+        '<meta http-equiv="Content-Security-Policy" '
+        "content=\"default-src 'none'; script-src 'none'; object-src 'none'; "
+        "base-uri 'none'; style-src 'self' 'unsafe-inline' "
+        "https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
+        "img-src 'self' data:;\">\n"
+    )
+    css_abs = os.path.abspath(css_path)
+    css_arg = os.path.relpath(css_abs, css_dir)
 
     print("[HTML] Converting Markdown to HTML with Pandoc...", flush=True)
-    print(f"       Command: {' '.join(cmd)}", flush=True)
     start_time = time.time()
+    csp_header_path = None
     try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            suffix=".html",
+            delete=False,
+        ) as hdr_f:
+            hdr_f.write(csp_meta)
+            csp_header_path = hdr_f.name
+
+        cmd = [
+            pandoc_bin,
+            "-f",
+            "gfm-yaml_metadata_block",
+            "-c",
+            css_arg,
+            "--include-in-header",
+            csp_header_path,
+            os.path.abspath(md_path),
+            "-s",
+            "-o",
+            os.path.abspath(html_path),
+        ]
+        print(f"       Command: {' '.join(cmd)}", flush=True)
         subprocess.run(
             cmd,
             cwd=css_dir,
@@ -130,12 +150,17 @@ def convert_md_to_html(md_path: str, css_path: str, html_path: str) -> bool:
     except subprocess.CalledProcessError as exc:
         print(f"[ERROR] Pandoc conversion failed: {exc.stderr}", file=sys.stderr)
         return False
+    finally:
+        if csp_header_path and os.path.exists(csp_header_path):
+            with contextlib.suppress(OSError):
+                os.unlink(csp_header_path)
 
 
 def convert_html_to_pdf(
     html_path: str,
     pdf_path: str,
     chrome_path: str | None = None,
+    no_sandbox: bool = False,
 ) -> bool:
     """Converts an HTML file to PDF using Headless Chrome."""
     if not os.path.exists(html_path):
@@ -160,17 +185,21 @@ def convert_html_to_pdf(
     pdf_dir = os.path.dirname(pdf_abs)
     if pdf_dir:
         os.makedirs(pdf_dir, exist_ok=True)
-    file_url = f"file://{html_abs}"
+    file_url = Path(html_abs).as_uri()
 
     cmd = [
         chrome_bin,
         "--headless",
         "--disable-gpu",
-        "--no-sandbox",
+        "--disable-extensions",
+        "--disable-background-networking",
+        "--disable-default-apps",
         "--no-pdf-header-footer",
         f"--print-to-pdf={pdf_abs}",
-        file_url,
     ]
+    if no_sandbox or getattr(os, "geteuid", lambda: -1)() == 0:
+        cmd.append("--no-sandbox")
+    cmd.append(file_url)
 
     print("[PDF] Exporting HTML to PDF using Headless Chrome...")
     print(f"      Chrome: {chrome_bin}")
@@ -241,6 +270,11 @@ def main() -> None:
         action="store_true",
         help="Convert to HTML only, skipping PDF generation",
     )
+    parser.add_argument(
+        "--no-sandbox",
+        action="store_true",
+        help="Pass --no-sandbox to Chrome (only for restricted container environments)",
+    )
 
     args = parser.parse_args()
 
@@ -264,7 +298,9 @@ def main() -> None:
         print("[SUCCESS] HTML generation complete (--html-only specified).")
         sys.exit(0)
 
-    pdf_success = convert_html_to_pdf(html_path, pdf_path, args.chrome_path)
+    pdf_success = convert_html_to_pdf(
+        html_path, pdf_path, args.chrome_path, no_sandbox=args.no_sandbox
+    )
     if not pdf_success:
         sys.exit(1)
 

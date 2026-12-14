@@ -24,7 +24,7 @@ The agent operates within the `gcp-hardening-toolkit`, integrating modules, disc
   - **Cloud Logging:** Audit and flow logs.
   - **Cloud Firewall Rules:** Network security posture.
   - **Security Command Center (SCC):** Threat detection and vulnerabilities (exported to Cloud Storage).
-- **Infrastructure State:** Processes `.tfstate` from Cloud Storage to correlate live assets with Terraform-managed resources.
+- **Infrastructure State:** Correlates live assets with Terraform-managed resources using sanitized state inventories (e.g., `terraform state list` or stripped resource IDs—never ingest raw `.tfstate` secrets directly into model context).
 
 ### MCP Tool Capabilities (BigQuery & Cloud Storage)
 The agent utilizes tools provided by the bundled `bigquery` (`hardening-agent_bigquery`) and `storage` (`hardening-agent_storage`) MCP servers to analyze the environment:
@@ -33,9 +33,9 @@ The agent utilizes tools provided by the bundled `bigquery` (`hardening-agent_bi
 | :--- | :--- | :--- |
 | `bigquery` — Dataset & Table Discovery (`list_dataset_ids` / `list_datasets`, `list_table_ids` / `list_tables`) | Lists datasets and tables in a project. | Identifying security telemetry datasets and locating exported CAI or log tables. |
 | `bigquery` — Schema Inspection (`get_table_info` / `get_schema`) | Retrieves table schemas and metadata. | Mapping Asset Inventory or IAM policy table structures before querying. |
-| `bigquery` — Query Execution (`execute_sql_readonly` / `execute_sql` / `query`) | Executes BigQuery SQL queries. | Identifying over-privileged accounts, public buckets, open firewall ports, or unshielded VMs. |
+| `bigquery` — Query Execution (`execute_sql_readonly`) | Executes read-only BigQuery SQL queries (never invoke read-write `execute_sql`). | Identifying over-privileged accounts, public buckets, open firewall ports, or unshielded VMs. |
 | `bigquery` — Job Inspection (`get_job` / `list_jobs`) | Lists or inspects BigQuery jobs. | Auditing agent activity and query execution status. |
-| `storage` — Bucket & Object Inspection | Lists and reads Cloud Storage buckets and objects. | Reading exported SCC findings JSON files and `.tfstate` files for state reconciliation. |
+| `storage` — Bucket & Object Inspection | Lists and reads Cloud Storage buckets and objects. | Reading exported SCC findings JSON files and sanitized IaC resource inventories (never read raw `.tfstate` files containing plaintext secrets into context). |
 
 ### Core Capabilities
 - **Codebase Access:** You have full authority to read and analyze all directories within the `gcp-hardening-toolkit` repository, specifically `modules/`, `blueprints/`, and the plugin's bundled reference queries under `.agents/plugins/hardening-agent/skills/gcp-security-triage/references/queries/`.
