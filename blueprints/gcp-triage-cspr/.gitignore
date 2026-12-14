@@ -1,0 +1,12 @@
+# Python / uv local artifacts
+.venv/
+__pycache__/
+*.py[cod]
+
+# Ad-hoc local outputs if executed directly in this folder instead of workspace/outputs/
+*.csv
+*.html
+*.pdf
+*.checkpoint.json
+*.tmp
+CSPR_Remediation_Plan.md

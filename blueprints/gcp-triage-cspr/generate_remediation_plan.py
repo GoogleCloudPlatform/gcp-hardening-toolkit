@@ -1,0 +1,1070 @@
+#!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.10"
+# dependencies = [
+#   "google-genai>=2.15.0",
+#   "google-auth>=2.30.0",
+# ]
+# ///
+"""CSPR Remediation Plan Generator using Gemini Pro on Vertex AI.
+
+Parses a Cloud Security Posture Review (CSPR) Dashboard CSV file and generates a
+structured Markdown remediation plan for each finding using Gemini Pro via the
+Google GenAI SDK and Application Default Credentials (ADC).
+
+Key capabilities:
+1. Authentication via ADC with optional Service Account impersonation.
+2. Deterministic zero-shot generation (temperature=0.0, max_output_tokens=4096)
+   with Google Search grounding and link verification.
+3. Disruption-based Environment Impact Scores (Critical, High, Medium, Low),
+   IaC vs. Manual classification, Terraform HCL snippets, and manual runbooks.
+4. Atomic per-row JSON checkpointing with graceful Ctrl+C resume.
+5. Optional HTML and PDF export via the bundled convert_to_pdf.py script.
+"""
+
+import argparse
+import csv
+import json
+import os
+import re
+import signal
+import ssl
+import subprocess
+import sys
+import time
+import urllib.request
+from typing import Any
+
+import google.auth
+from google import genai
+from google.auth import impersonated_credentials
+from google.auth.transport.requests import Request
+from google.genai import errors, types
+
+
+def find_repo_root(start_dir: str) -> str:
+    """Walks upward from start_dir to locate the repository root."""
+    current = os.path.abspath(start_dir)
+    while True:
+        if os.path.exists(os.path.join(current, ".git")) or os.path.isdir(
+            os.path.join(current, "workspace")
+        ):
+            return current
+        parent = os.path.dirname(current)
+        if parent == current:
+            return os.path.abspath(os.path.join(start_dir, "..", ".."))
+        current = parent
+
+
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+REPO_ROOT = find_repo_root(SCRIPT_DIR)
+
+
+def resolve_repo_path(path: str) -> str:
+    """Resolves a relative path against CWD, workspace/inputs, or REPO_ROOT."""
+    if os.path.isabs(path):
+        return path
+    if os.path.exists(path):
+        return os.path.abspath(path)
+    workspace_path = os.path.join(REPO_ROOT, "workspace", "inputs", path)
+    if os.path.exists(workspace_path):
+        return workspace_path
+    repo_path = os.path.join(REPO_ROOT, path)
+    if os.path.exists(repo_path):
+        return repo_path
+    return os.path.abspath(path)
+
+
+def find_default_csv_input() -> str:
+    """Returns the first CSV file found in workspace/inputs, or empty string."""
+    workspace_inputs = os.path.join(REPO_ROOT, "workspace", "inputs")
+    if os.path.isdir(workspace_inputs):
+        csv_files = sorted(
+            os.path.join(workspace_inputs, f)
+            for f in os.listdir(workspace_inputs)
+            if f.lower().endswith(".csv")
+        )
+        if csv_files:
+            return csv_files[0]
+    return ""
+
+
+# Default input CSV (auto-discovered from workspace/inputs/ if present)
+CSPR_DASHBOARD_OUTPUT: str = find_default_csv_input()
+
+# Default output Markdown path (written to workspace/outputs/)
+OUTPUT_MARKDOWN_PATH: str = os.path.join(
+    REPO_ROOT,
+    "workspace",
+    "outputs",
+    "CSPR_Remediation_Plan.md",
+)
+
+# Optional Service Account email to impersonate (empty string uses ADC directly)
+IMPERSONATE_SA: str = ""
+
+# GCP Project ID and Region for Vertex AI (auto-detected from ADC/gcloud if unset)
+GCP_PROJECT_ID: str | None = os.environ.get("GOOGLE_CLOUD_PROJECT") or os.environ.get(
+    "GCP_PROJECT"
+)
+GCP_LOCATION: str = os.environ.get("GOOGLE_CLOUD_REGION") or "us-central1"
+
+# Gemini model and generation parameters
+MODEL_NAME: str = "gemini-2.5-pro"
+TEMPERATURE: float = 0.0
+MAX_OUTPUT_TOKENS: int = 4096
+
+# Color badges for Impact Scores
+IMPACT_BADGES: dict[str, str] = {
+    "CRITICAL": '<span style="color:#d32f2f; font-weight:bold;">Critical Impact</span>',
+    "HIGH": '<span style="color:#f57c00; font-weight:bold;">High Impact</span>',
+    "MEDIUM": '<span style="color:#fbc02d; font-weight:bold;">Medium Impact</span>',
+    "LOW": '<span style="color:#388e3c; font-weight:bold;">Low Impact</span>',
+}
+
+
+def initialize_gemini_client(
+    impersonate_sa: str | None = None,
+    project_id: str | None = None,
+    location: str = "us-central1",
+) -> genai.Client:
+    """Authenticates via ADC (with optional SA impersonation) and returns a Client."""
+    scopes = ["https://www.googleapis.com/auth/cloud-platform"]
+
+    print("-" * 80)
+    print("[AUTH] Authenticating with Google Cloud Platform...")
+
+    try:
+        credentials, default_project = google.auth.default(scopes=scopes)
+        target_project = (
+            project_id
+            or default_project
+            or os.environ.get("GOOGLE_CLOUD_PROJECT")
+            or os.environ.get("GCP_PROJECT")
+            or os.environ.get("CLOUDSDK_CORE_PROJECT")
+            or getattr(credentials, "quota_project_id", None)
+        )
+
+        # Fallback to gcloud CLI configuration if project is still unset
+        if not target_project:
+            try:
+                gcloud_proj = subprocess.check_output(
+                    ["gcloud", "config", "get-value", "project"],
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                ).strip()
+                if gcloud_proj and gcloud_proj != "(unset)":
+                    target_project = gcloud_proj
+            except Exception:
+                pass
+
+        if impersonate_sa and impersonate_sa.strip():
+            sa_email = impersonate_sa.strip()
+            print(f"[AUTH] Service Account Impersonation ENABLED: {sa_email}")
+            credentials = impersonated_credentials.Credentials(
+                source_credentials=credentials,
+                target_principal=sa_email,
+                target_scopes=scopes,
+                lifetime=3600,
+            )
+        else:
+            print(
+                "[AUTH] Using Application Default Credentials (ADC) directly "
+                "(No impersonation)."
+            )
+
+        credentials.refresh(Request())
+        print("[AUTH] Authentication successful.")
+
+        if not target_project:
+            print(
+                "[WARNING] GCP Project ID could not be auto-detected. "
+                "Pass --project or set GOOGLE_CLOUD_PROJECT."
+            )
+        else:
+            print(f"[INFO] Using GCP Project ID: {target_project} | Region: {location}")
+
+        client_kwargs: dict[str, Any] = {
+            "vertexai": True,
+            "location": location,
+            "credentials": credentials,
+        }
+        if target_project:
+            client_kwargs["project"] = target_project
+
+        client = genai.Client(**client_kwargs)
+        print(f"[INFO] Gemini Client initialized using Pro Model ({MODEL_NAME}).")
+        print("-" * 80)
+        return client
+
+    except Exception as exc:
+        print(f"[ERROR] Authentication Failed: {exc}", file=sys.stderr)
+        print(
+            "Please check your gcloud auth application-default login credentials "
+            "or service account permissions.",
+            file=sys.stderr,
+        )
+        raise
+
+
+def load_cspr_findings(
+    csv_file_path: str,
+    skip_best_practices: bool = True,
+) -> list[dict[str, Any]]:
+    """Reads a CSPR Dashboard CSV file and normalizes headers and row values.
+
+    Skips rows with status 'Meets Security Best Practice' by default unless
+    skip_best_practices is False.
+    """
+    if not os.path.exists(csv_file_path):
+        raise FileNotFoundError(f"CSV file not found at path: {csv_file_path}")
+
+    print(f"[CSV] Reading CSPR Dashboard CSV: {csv_file_path}")
+    findings: list[dict[str, Any]] = []
+    skipped_best_practice_count = 0
+
+    with open(csv_file_path, encoding="utf-8-sig") as f:
+        reader = csv.DictReader(f)
+        for i, row in enumerate(reader):
+
+            def get_col_val(candidates: list[str], default_val: str = "") -> str:
+                for candidate in candidates:
+                    if candidate in row and row[candidate] and row[candidate].strip():
+                        return row[candidate].strip()
+                    for key in row:
+                        if (
+                            key
+                            and key.strip().lower() == candidate.strip().lower()
+                            and row[key]
+                            and row[key].strip()
+                        ):
+                            return row[key].strip()
+                return default_val
+
+            def clean_field(val: str) -> str:
+                if not val:
+                    return ""
+                cleaned = val.replace("\r", " ").replace("\n", " ").replace("|", "-")
+                return " ".join(cleaned.split())
+
+            domain = clean_field(get_col_val(["Domain", "domain"]))
+            section = clean_field(get_col_val(["Section(N)", "Section", "section"]))
+            topic = clean_field(get_col_val(["Topic(N)", "Topic", "topic"]))
+            title = clean_field(get_col_val(["Title(Y)", "Title", "title"]))
+            status = clean_field(
+                get_col_val(["Current Status", "Status", "status", "2024 Status"])
+            )
+            findings_text = get_col_val(
+                ["Findings(Y)", "Findings", "findings", "2024 Findings"],
+                "No specific audit findings recorded.",
+            )
+            priority = clean_field(
+                get_col_val(["Priority(Y)", "Priority", "priority"], "Medium")
+            )
+            effort = clean_field(
+                get_col_val(["Effort(Y)", "Effort", "effort"], "Medium")
+            )
+            recommendation = get_col_val(
+                ["Recommendation(Y)", "Recommendation", "recommendation"],
+                "Follow Google Cloud security hardening guidelines.",
+            )
+            rationale = get_col_val(
+                ["Rationale(Y)", "Rationale", "rationale"],
+                "Mitigate security risk and align with GCP best practices.",
+            )
+
+            row_id_raw = clean_field(
+                get_col_val(
+                    [
+                        "Row ID(N)",
+                        "Row ID (N)",
+                        "Row ID",
+                        "ROW ID",
+                        "RowID",
+                        "Row(N)",
+                        "ID",
+                        "Id",
+                        "row_id",
+                        "row id",
+                    ]
+                )
+            )
+            row_index = i + 2  # 1-based index including CSV header
+
+            if not title and not findings_text and not domain:
+                continue
+
+            if (
+                skip_best_practices
+                and "meets security best practice" in status.strip().lower()
+            ):
+                skipped_best_practice_count += 1
+                continue
+
+            finding_num = len(findings) + 1
+            display_row_id = row_id_raw if row_id_raw else str(finding_num)
+
+            findings.append(
+                {
+                    "row_index": row_index,
+                    "row_num": finding_num,
+                    "row_id_raw": row_id_raw,
+                    "row_id": display_row_id,
+                    "domain": domain or "General Cloud Security",
+                    "section": section or "Security Controls",
+                    "topic": topic or "Cloud Hardening",
+                    "title": title or f"Finding #{finding_num}",
+                    "status": status or "Needs Improvement",
+                    "findings": findings_text,
+                    "priority": priority,
+                    "effort": effort,
+                    "recommendation": recommendation,
+                    "rationale": rationale,
+                    "raw_fields": row,
+                }
+            )
+
+    if skipped_best_practice_count > 0:
+        print(
+            f"[CSV] Successfully loaded {len(findings)} finding(s) from CSV "
+            f"(skipped {skipped_best_practice_count} row(s) with "
+            "'Meets Security Best Practice' status)."
+        )
+    else:
+        print(f"[CSV] Successfully loaded {len(findings)} finding(s) from CSV.")
+    return findings
+
+
+def verify_and_sanitize_links(markdown_text: str) -> str:
+    """Validates cloud.google.com Markdown links and replaces broken URLs."""
+    ctx = ssl.create_default_context()
+
+    canonical_fallbacks = [
+        (
+            r"org-policy|organization policy|constraint",
+            "https://cloud.google.com/resource-manager/docs/organization-policy/org-policy-constraints",
+        ),
+        (
+            r"iam|role|permission|policy binding",
+            "https://cloud.google.com/iam/docs/understanding-roles",
+        ),
+        (
+            r"service account|sa-key|key",
+            "https://cloud.google.com/iam/docs/service-accounts",
+        ),
+        (
+            r"storage|bucket|gcs|public access",
+            "https://cloud.google.com/storage/docs/public-access-prevention",
+        ),
+        (
+            r"logging|sink|audit log|log router",
+            "https://cloud.google.com/logging/docs/audit",
+        ),
+        (
+            r"gcloud|cli reference",
+            "https://cloud.google.com/sdk/gcloud/reference/",
+        ),
+        (
+            r"identity|workspace|group|2sv",
+            "https://cloud.google.com/identity/docs/overview",
+        ),
+        (
+            r"vpc|firewall|network|subnet",
+            "https://cloud.google.com/vpc/docs/firewalls",
+        ),
+        (
+            r"access context|session",
+            "https://cloud.google.com/access-context-manager/docs/overview",
+        ),
+        (
+            r"security posture|scc|finding",
+            "https://cloud.google.com/security-command-center/docs/overview",
+        ),
+    ]
+
+    def link_replacer(match: re.Match[str]) -> str:
+        title = match.group(1)
+        url = match.group(2)
+        if not url.startswith("https://cloud.google.com"):
+            return match.group(0)
+
+        is_valid = False
+        try:
+            req = urllib.request.Request(
+                url,
+                headers={"User-Agent": "Mozilla/5.0"},
+                method="HEAD",
+            )
+            with urllib.request.urlopen(req, timeout=1.5, context=ctx) as resp:
+                final_url = resp.url.rstrip("/")
+                if (
+                    resp.status == 200
+                    and not final_url.endswith("/docs")
+                    and final_url != "https://cloud.google.com"
+                ):
+                    is_valid = True
+        except Exception:
+            is_valid = False
+
+        if is_valid:
+            return f"[{title}]({url})"
+
+        combined = f"{title} {url}".lower()
+        for pattern, fallback_url in canonical_fallbacks:
+            if re.search(pattern, combined):
+                return f"[{title}]({fallback_url})"
+
+        return f"[{title}](https://cloud.google.com/security/docs)"
+
+    return re.sub(r"\[([^\]]+)\]\((https?://[^\)]+)\)", link_replacer, markdown_text)
+
+
+def generate_remediation_plan_for_finding(
+    client: genai.Client,
+    finding: dict[str, Any],
+    model_name: str = MODEL_NAME,
+    max_retries: int = 3,
+) -> str:
+    """Runs a zero-shot Gemini Pro call for one finding and returns Markdown."""
+    row_idx = finding["row_index"]
+    row_num = finding.get("row_num", row_idx)
+    row_id_raw = finding.get("row_id_raw", "")
+    title = finding["title"]
+    domain = finding["domain"]
+    section = finding["section"]
+    topic = finding["topic"]
+    status = finding["status"]
+    priority = finding["priority"]
+    effort = finding["effort"]
+    audit_rec = finding["recommendation"]
+
+    row_id_suffix = f" - ROW ID: {row_id_raw}" if row_id_raw else ""
+
+    prompt = f"""You are a Principal Google Cloud Platform (GCP) Security Architect and Remediation Specialist.
+Your task is to generate a direct, step-by-step technical remediation plan for the following CSPR audit control:
+
+### AUDIT CONTROL CONTEXT (FROM FINDING #{row_num}{row_id_suffix}):
+- **Domain / Section**: {domain} / {section}
+- **Control Topic / Title**: {topic} - {title}
+- **Current Status**: {status}
+- **Priority**: {priority} | **Effort**: {effort}
+- **Audit Recommendation Reference**: {audit_rec}
+
+### MANDATORY GENERATION REQUIREMENTS:
+1. **FOCUS EXCLUSIVELY ON REMEDIATION STEPS**: Do NOT explain what the finding is about, do NOT describe the vulnerability, background, or rationale, and do NOT summarize the audit findings. Focus strictly and exclusively on HOW to approach and execute the fix.
+2. **MARKDOWN HIERARCHY & STRUCTURE**:
+   - Use clean, consistent Markdown headings (`##`, `###`, `####`).
+   - Format all step-by-step instructions using structured numbered lists (`1.`, `2.`, `3.`), clear bullet points, and fenced code blocks for commands and HCL configurations.
+3. **IMPACT & CLASSIFICATION**:
+   - Evaluate the potential impact to the customer's GCP environment during rollout (measured strictly as "how much disruptive will this hardening be" to active production workloads, network traffic, user access, and operational workflows). Assign an Environment Impact Score (Disruption Level): Critical, High, Medium, or Low using HTML color badges:
+     - Critical: `<span style="color:#d32f2f; font-weight:bold;">Critical Impact</span>`
+     - High: `<span style="color:#f57c00; font-weight:bold;">High Impact</span>`
+     - Medium: `<span style="color:#fbc02d; font-weight:bold;">Medium Impact</span>`
+     - Low: `<span style="color:#388e3c; font-weight:bold;">Low Impact</span>`
+   - Classify as **IaC (Terraform) Based** (e.g. Org Policies, IAM bindings, GCS settings, Logging policies, Firewall rules) OR **Manual / Operational Based** (e.g. Workspace Admin Console, 2SV Security Keys, Group Membership Audits).
+4. **REMEDIATION EXECUTION STEPS**:
+   - **If IaC (Terraform) Based**:
+     - Include the recommendation banner: "**Recommendation: It is strongly recommended to use Infrastructure as Code (Terraform) for automated enforcement and policy management.**"
+     - Provide the exact, production-ready Terraform HCL code snippet or module configuration to implement the fix.
+     - **CRITICAL MANDATE**: You MUST ALSO provide complete step-by-step **Manual Fix** instructions (Google Cloud Console paths, `gcloud` CLI commands) so administrators have a complete manual alternative!
+   - **If Manual / Operational Based**:
+     - Provide comprehensive, step-by-step manual remediation instructions (Google Cloud Console, Workspace Admin Console, or `gcloud` CLI commands).
+5. **VERIFICATION & SAFE ROLLOUT STEPS**:
+   - Provide concrete, actionable steps to test, verify, and safely deploy the change without interrupting production workloads. Always mandate a `terraform plan` or dry-run before applying changes.
+6. **OFFICIAL GOOGLE CLOUD DOCUMENTATION AS SOURCE OF TRUTH (STRICT DEEP LINKS ONLY)**:
+   - Treat official Google Cloud documentation (`cloud.google.com`) as the authoritative source of truth for all remediation steps, `gcloud` CLI flags, Organization Policy constraints, IAM roles, and Terraform resources.
+   - You MUST include direct, valid deep-link URLs (`[Title](https://cloud.google.com/...)`) to specific documentation guides, reference pages, or constraint lists under Section 5 ("Official Reference & Documentation").
+   - **CRITICAL**: Do NOT output generic landing pages (e.g. `https://cloud.google.com/docs` or `https://cloud.google.com/security`) or hallucinate non-existent subpaths that redirect to the documentation homepage. Use exact, real documentation paths such as `https://cloud.google.com/resource-manager/docs/organization-policy/org-policy-constraints`, `https://cloud.google.com/iam/docs/understanding-roles`, `https://cloud.google.com/storage/docs/public-access-prevention`, `https://cloud.google.com/logging/docs/audit`, or `https://cloud.google.com/sdk/gcloud/reference/`.
+
+### MARKDOWN OUTPUT TEMPLATE TO FOLLOW EXACTLY (DO NOT INCLUDE FINDING DESCRIPTION / VULNERABILITY DETAILS):
+
+## Finding #{row_num}: {title}
+
+### 1. Remediation Classification & Impact
+- **Environment Impact Score (Disruption Level)**: <INSERT COLOR-CODED BADGE HERE>
+- **Remediation Category**: **<IaC (Terraform) Based OR Manual / Operational Based>**
+- **Remediation Approach**: <Provide a concise 1-2 sentence technical summary explaining HOW to approach the fix, without explaining what the finding is about.>
+
+### 2. Infrastructure as Code (Terraform) Implementation
+<If IaC based, include recommendation banner + complete Terraform HCL block with variables. If Manual based, state why IaC is not applicable and recommend manual execution.>
+
+### 3. Step-by-Step Manual Remediation (Console / CLI)
+1. **Google Cloud Console / Workspace Admin Console Method**:
+   - Step 1: ...
+   - Step 2: ...
+2. **`gcloud` CLI / API Method**:
+   - Step 1: ...
+   - Step 2: ...
+
+### 4. Verification & Safe Rollout Steps
+1. **Pre-Remediation Verification**: ...
+2. **Execution & Staging**: ...
+3. **Post-Remediation Validation**: ...
+
+### 5. Official Reference & Documentation
+- [Google Cloud Documentation: <Relevant Topic / Feature Name>](https://cloud.google.com/...)
+- [Google Cloud Security / Policy / IAM Reference Guide](https://cloud.google.com/...)
+
+---
+"""
+
+    try:
+        tools: list[types.Tool] | None = [types.Tool(google_search=types.GoogleSearch())]
+    except Exception:
+        tools = None
+
+    config_kwargs: dict[str, Any] = {
+        "temperature": TEMPERATURE,
+        "max_output_tokens": MAX_OUTPUT_TOKENS,
+    }
+    if tools:
+        config_kwargs["tools"] = tools
+
+    config = types.GenerateContentConfig(**config_kwargs)
+
+    for attempt in range(1, max_retries + 1):
+        try:
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=config,
+                )
+            except errors.ClientError as client_err:
+                err_msg = str(client_err)
+                if "tools" in err_msg.lower() or "google_search" in err_msg.lower():
+                    print(
+                        "[WARNING] Search grounding failed, retrying without "
+                        f"search grounding tools: {client_err}"
+                    )
+                    config_no_tools = types.GenerateContentConfig(
+                        temperature=TEMPERATURE,
+                        max_output_tokens=MAX_OUTPUT_TOKENS,
+                    )
+                    response = client.models.generate_content(
+                        model=model_name,
+                        contents=prompt,
+                        config=config_no_tools,
+                    )
+                elif "NOT_FOUND" in err_msg and model_name != "gemini-1.5-pro":
+                    print(
+                        f"[WARNING] Model {model_name} not found, falling back "
+                        "to gemini-1.5-pro..."
+                    )
+                    response = client.models.generate_content(
+                        model="gemini-1.5-pro",
+                        contents=prompt,
+                        config=config,
+                    )
+                else:
+                    raise
+
+            if response and response.text:
+                return verify_and_sanitize_links(response.text.strip())
+            raise ValueError("Received empty response text from Gemini API.")
+
+        except Exception as exc:
+            print(
+                f"[WARNING] API call attempt {attempt}/{max_retries} failed "
+                f"for Finding #{row_num}: {exc}"
+            )
+            if attempt < max_retries:
+                time.sleep(2**attempt)
+            else:
+                print(
+                    f"[ERROR] All retries failed for Finding #{row_num}. "
+                    "Generating fallback markdown entry."
+                )
+                return f"""## Finding #{row_num}: {title}
+
+### 1. Remediation Classification & Impact
+- **Environment Impact Score (Disruption Level)**: <span style="color:#f57c00; font-weight:bold;">High Impact</span> (Manual Review Required)
+- **Remediation Category**: Manual / IaC Evaluation Required
+- **Remediation Approach**: Manual remediation review required due to API timeout.
+
+### 2. Remediation Steps
+> **[ERROR] Error Generating Detailed Plan**: Failed to query Gemini Pro API after {max_retries} attempts.
+> **Original Audit Recommendation Reference**: {audit_rec}
+
+### 5. Official Reference & Documentation
+- [Google Cloud Security Documentation](https://cloud.google.com/security/docs)
+
+---
+"""
+
+    return ""
+
+
+def extract_impact_score(remediation_md: str, default_priority: str = "Medium") -> str:
+    """Extracts the color-coded Impact Score badge from generated Markdown."""
+    badge_match = re.search(
+        r"\*\*Environment Impact Score(?:\s*\(Disruption Level\))?\*\*"
+        r"\s*:\s*(<span[^>]*>.*?</span>)",
+        remediation_md,
+        re.IGNORECASE,
+    )
+    if badge_match:
+        return badge_match.group(1).strip()
+
+    text_match = re.search(
+        r"\*\*Environment Impact Score(?:\s*\(Disruption Level\))?\*\*"
+        r"\s*:\s*([A-Za-z\s]+)",
+        remediation_md,
+    )
+    if text_match:
+        score_text = text_match.group(1).strip().upper()
+        for level in ("CRITICAL", "HIGH", "MEDIUM", "LOW"):
+            if level in score_text:
+                return IMPACT_BADGES[level]
+
+    prio_upper = default_priority.upper()
+    for level in ("CRITICAL", "HIGH", "LOW"):
+        if level in prio_upper:
+            return IMPACT_BADGES[level]
+    return IMPACT_BADGES["MEDIUM"]
+
+
+def write_full_remediation_plan(
+    output_file: str,
+    csv_filename: str,
+    model_name: str,
+    temperature: float,
+    max_tokens: int,
+    findings_to_process: list[dict[str, Any]],
+    processed_results: list[dict[str, Any]],
+) -> None:
+    """Writes the complete CSPR Remediation Plan Markdown report."""
+    output_dir = os.path.dirname(os.path.abspath(output_file))
+    if output_dir:
+        os.makedirs(output_dir, exist_ok=True)
+
+    processed_map = {res["finding"]["row_index"]: res for res in processed_results}
+
+    logo_candidate = os.path.join(
+        REPO_ROOT,
+        "workspace",
+        "inputs",
+        "Google_Cloud_Logo_2016.png",
+    )
+    if os.path.exists(logo_candidate):
+        logo_rel = os.path.relpath(logo_candidate, output_dir)
+        header_logo_html = (
+            f'  <div class="header-logo">'
+            f'<img src="{logo_rel}" alt="Google Cloud" /></div>\n'
+        )
+    else:
+        header_logo_html = (
+            '  <div class="header-logo"><strong>Google Cloud</strong></div>\n'
+        )
+
+    with open(output_file, mode="w", encoding="utf-8") as out_f:
+        out_f.write('<div class="report-header-banner">\n')
+        out_f.write(header_logo_html)
+        out_f.write('  <div class="header-badge">PROFESSIONAL SERVICES</div>\n')
+        out_f.write("</div>\n\n")
+        out_f.write(
+            "# Google Cloud Security Posture Review (CSPR) - "
+            "Automated Remediation Blueprint\n\n"
+        )
+        out_f.write(f"**Generated On**: `{time.strftime('%Y-%m-%d %H:%M:%S')}`  \n")
+        out_f.write(f"**Source Audit**: `{csv_filename}`  \n")
+        out_f.write(
+            f"**Engine**: Gemini Pro (`{model_name}`) | "
+            f"Temperature: `{temperature}` | Max Tokens: `{max_tokens}`  \n\n"
+        )
+        out_f.write("---\n\n")
+        out_f.write("## Executive Summary & Findings Overview\n\n")
+        out_f.write(
+            "This document contains comprehensive, row-by-row remediation plans "
+            f"for **{len(findings_to_process)} finding(s)** identified during "
+            "the CSPR audit.\n\n"
+        )
+        has_row_id = any(bool(f.get("row_id_raw")) for f in findings_to_process)
+        if has_row_id:
+            out_f.write(
+                "| Row # | Domain | Title / Control | Current Status | "
+                "Priority | Impact Score | Row ID |\n"
+            )
+            out_f.write("| :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n")
+        else:
+            out_f.write(
+                "| Row # | Domain | Title / Control | Current Status | "
+                "Priority | Impact Score |\n"
+            )
+            out_f.write("| :--- | :--- | :--- | :--- | :--- | :--- |\n")
+
+        for finding in findings_to_process:
+            row_idx = finding["row_index"]
+            row_num = finding.get("row_num", row_idx)
+            row_id_raw = finding.get("row_id_raw", "")
+            title_clean = finding["title"]
+            domain_clean = finding["domain"]
+            status_clean = finding["status"][:60] + (
+                "..." if len(finding["status"]) > 60 else ""
+            )
+            prio_clean = finding["priority"]
+
+            raw_slug = f"finding-{row_num}-{title_clean}".lower()
+            slug = re.sub(r"[^a-z0-9]+", "-", raw_slug).strip("-")
+
+            if row_idx in processed_map:
+                impact_badge = processed_map[row_idx]["impact_badge"]
+            else:
+                impact_badge = "*Pending*"
+
+            if has_row_id:
+                out_f.write(
+                    f"| {row_num} | {domain_clean} | [{title_clean}](#{slug}) | "
+                    f"`{status_clean}` | {prio_clean} | {impact_badge} | "
+                    f"{row_id_raw or '-'} |\n"
+                )
+            else:
+                out_f.write(
+                    f"| {row_num} | {domain_clean} | [{title_clean}](#{slug}) | "
+                    f"`{status_clean}` | {prio_clean} | {impact_badge} |\n"
+                )
+
+        out_f.write("\n---\n\n")
+        out_f.write("## Detailed Finding Remediation Plans\n\n")
+
+        for res in processed_results:
+            out_f.write(res["remediation_md"])
+            out_f.write("\n\n")
+
+        out_f.flush()
+
+
+def load_checkpoint(checkpoint_file: str) -> list[dict[str, Any]]:
+    """Loads previously processed findings from the JSON checkpoint file."""
+    if os.path.exists(checkpoint_file):
+        try:
+            with open(checkpoint_file, encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, dict) and "processed_results" in data:
+                    print(
+                        f"[CHECKPOINT] Loaded {len(data['processed_results'])} "
+                        "previously processed finding(s) from checkpoint."
+                    )
+                    return data["processed_results"]
+                if isinstance(data, list):
+                    print(
+                        f"[CHECKPOINT] Loaded {len(data)} "
+                        "previously processed finding(s) from checkpoint."
+                    )
+                    return data
+        except Exception as exc:
+            print(f"[WARNING] Could not load checkpoint file ({exc}). Starting fresh.")
+    return []
+
+
+def save_checkpoint(
+    checkpoint_file: str,
+    csv_filename: str,
+    processed_results: list[dict[str, Any]],
+) -> None:
+    """Atomically saves processed findings to the JSON checkpoint file."""
+    checkpoint_dir = os.path.dirname(os.path.abspath(checkpoint_file))
+    if checkpoint_dir:
+        os.makedirs(checkpoint_dir, exist_ok=True)
+
+    data = {
+        "csv_filename": csv_filename,
+        "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "total_processed": len(processed_results),
+        "processed_results": processed_results,
+    }
+
+    temp_file = checkpoint_file + ".tmp"
+    with open(temp_file, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+    os.replace(temp_file, checkpoint_file)
+
+
+def main() -> None:
+    """CLI entrypoint for CSPR remediation plan generation."""
+    parser = argparse.ArgumentParser(
+        description=(
+            "Generate GCP Remediation Plan Markdown from a CSPR Dashboard CSV "
+            "using Gemini Pro on Vertex AI."
+        )
+    )
+    parser.add_argument(
+        "--csv",
+        type=str,
+        default=CSPR_DASHBOARD_OUTPUT,
+        help=(
+            "Path to input CSPR CSV file "
+            "(default: first CSV in workspace/inputs/ if present)"
+        ),
+    )
+    parser.add_argument(
+        "--out",
+        type=str,
+        default=OUTPUT_MARKDOWN_PATH,
+        help=f"Path to output Markdown file (default: {OUTPUT_MARKDOWN_PATH})",
+    )
+    parser.add_argument(
+        "--impersonate-sa",
+        type=str,
+        default=IMPERSONATE_SA,
+        help="Service Account email to impersonate (optional)",
+    )
+    parser.add_argument(
+        "--project",
+        type=str,
+        default=GCP_PROJECT_ID,
+        help="GCP Project ID for Vertex AI (optional, auto-detected if omitted)",
+    )
+    parser.add_argument(
+        "--location",
+        type=str,
+        default=GCP_LOCATION,
+        help=f"GCP Region for Vertex AI (default: {GCP_LOCATION})",
+    )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help=(
+            "Optional limit on number of unprocessed findings to generate "
+            "in this run (e.g. --limit 5)"
+        ),
+    )
+    parser.add_argument(
+        "--offset",
+        type=int,
+        default=None,
+        help=(
+            "Optional 1-based finding number to start processing from "
+            "(e.g. --offset 6)"
+        ),
+    )
+    parser.add_argument(
+        "--fresh",
+        action="store_true",
+        help="Start fresh from scratch (clears existing checkpoint and output file)",
+    )
+    parser.add_argument(
+        "--pdf",
+        action="store_true",
+        help="Automatically convert the generated Markdown to HTML & PDF",
+    )
+    parser.add_argument(
+        "--include-best-practices",
+        action="store_true",
+        help="Include rows with 'Meets Security Best Practice' status",
+    )
+    args = parser.parse_args()
+
+    if not args.csv:
+        print(
+            "[ERROR] No input CSV specified and no .csv file found in "
+            f"{os.path.join(REPO_ROOT, 'workspace', 'inputs')}. "
+            "Pass --csv <path/to/cspr.csv>.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    csv_file = resolve_repo_path(args.csv)
+    output_file = args.out
+    impersonate_sa = args.impersonate_sa
+    project_id = args.project
+    location = args.location
+    row_limit = args.limit
+    row_offset = args.offset
+    fresh_run = args.fresh
+
+    checkpoint_file = output_file + ".checkpoint.json"
+
+    print("=" * 80)
+    print("[START] CSPR Remediation Plan Generator starting...")
+    print(f"Input CSV: {csv_file}")
+    print(f"Output Markdown: {output_file}")
+    print(f"Checkpoint File: {checkpoint_file}")
+    print(f"Model: {MODEL_NAME} | Temp: {TEMPERATURE} | Tokens: {MAX_OUTPUT_TOKENS}")
+    print("=" * 80)
+
+    if fresh_run:
+        print("[FRESH] Starting fresh. Clearing existing checkpoint and output file.")
+        for stale_path in (checkpoint_file, output_file):
+            if os.path.exists(stale_path):
+                try:
+                    os.remove(stale_path)
+                except OSError:
+                    pass
+        processed_results: list[dict[str, Any]] = []
+    else:
+        processed_results = load_checkpoint(checkpoint_file)
+
+    try:
+        all_findings = load_cspr_findings(
+            csv_file,
+            skip_best_practices=not args.include_best_practices,
+        )
+    except Exception as exc:
+        print(f"[ERROR] Error loading CSV file: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+    if not all_findings:
+        print("[WARNING] No valid findings found in CSV file. Exiting.")
+        sys.exit(0)
+
+    completed_nums = {
+        res["finding"].get("row_num", res["finding"]["row_index"])
+        for res in processed_results
+    }
+
+    if row_offset and row_offset > 0:
+        remaining_candidates = [
+            f
+            for f in all_findings
+            if f.get("row_num", f["row_index"]) >= row_offset
+        ]
+    else:
+        remaining_candidates = [
+            f
+            for f in all_findings
+            if f.get("row_num", f["row_index"]) not in completed_nums
+        ]
+
+    if row_limit and row_limit > 0:
+        findings_to_run = remaining_candidates[:row_limit]
+        print(
+            f"[BATCH] Processing next {len(findings_to_run)} finding(s) "
+            f"(Limit: {row_limit})."
+        )
+    else:
+        findings_to_run = remaining_candidates
+        print(f"[BATCH] Processing all {len(findings_to_run)} remaining finding(s).")
+
+    print(
+        f"[PROGRESS] Total Findings: {len(all_findings)} | "
+        f"Completed: {len(completed_nums)} | "
+        f"Remaining: {len(all_findings) - len(completed_nums)} | "
+        f"Running in this batch: {len(findings_to_run)}"
+    )
+
+    write_full_remediation_plan(
+        output_file=output_file,
+        csv_filename=os.path.basename(csv_file),
+        model_name=MODEL_NAME,
+        temperature=TEMPERATURE,
+        max_tokens=MAX_OUTPUT_TOKENS,
+        findings_to_process=all_findings,
+        processed_results=processed_results,
+    )
+
+    if not findings_to_run:
+        print("=" * 80)
+        print("ALL FINDINGS COMPLETED! Nothing left to process.")
+        print(f"Output File: {os.path.abspath(output_file)}")
+        print("=" * 80)
+        sys.exit(0)
+
+    def handle_interrupt(_sig: Any, _frame: Any) -> None:
+        print("\n\n" + "=" * 80)
+        print("[CANCEL] Interrupt received (Ctrl+C). Progress saved to checkpoint!")
+        print(
+            f"Total findings completed so far: "
+            f"{len(processed_results)}/{len(all_findings)}"
+        )
+        print(f"Output File: {os.path.abspath(output_file)}")
+        print("Run the script again anytime to resume where you left off!")
+        print("=" * 80)
+        sys.exit(0)
+
+    try:
+        signal.signal(signal.SIGINT, handle_interrupt)
+        signal.signal(signal.SIGTERM, handle_interrupt)
+    except Exception:
+        pass
+
+    try:
+        client = initialize_gemini_client(
+            impersonate_sa=impersonate_sa,
+            project_id=project_id,
+            location=location,
+        )
+    except Exception as exc:
+        print(f"[ERROR] Failed to initialize Gemini Client: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+    total_batch_rows = len(findings_to_run)
+
+    try:
+        for idx, finding in enumerate(findings_to_run, start=1):
+            row_num = finding.get("row_num", idx)
+            row_id_raw = finding.get("row_id_raw", "")
+            title = finding["title"]
+            display_id_str = f"Finding #{row_num}" + (
+                f" (Row ID: {row_id_raw})" if row_id_raw else ""
+            )
+            print(f"[{idx}/{total_batch_rows}] Processing {display_id_str}: {title[:60]}...")
+
+            remediation_md = generate_remediation_plan_for_finding(
+                client=client,
+                finding=finding,
+                model_name=MODEL_NAME,
+            )
+
+            impact_badge = extract_impact_score(remediation_md, finding["priority"])
+
+            processed_results = [
+                res
+                for res in processed_results
+                if res["finding"].get("row_num") != row_num
+            ]
+            processed_results.append(
+                {
+                    "finding": finding,
+                    "remediation_md": remediation_md,
+                    "impact_badge": impact_badge,
+                }
+            )
+
+            processed_results.sort(
+                key=lambda x: x["finding"].get("row_num", x["finding"]["row_index"])
+            )
+
+            save_checkpoint(
+                checkpoint_file,
+                os.path.basename(csv_file),
+                processed_results,
+            )
+
+            write_full_remediation_plan(
+                output_file=output_file,
+                csv_filename=os.path.basename(csv_file),
+                model_name=MODEL_NAME,
+                temperature=TEMPERATURE,
+                max_tokens=MAX_OUTPUT_TOKENS,
+                findings_to_process=all_findings,
+                processed_results=processed_results,
+            )
+
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        handle_interrupt(None, None)
+
+    print("=" * 80)
+    print(
+        f"BATCH COMPLETE! Processed {total_batch_rows} finding(s). "
+        f"Total Completed: {len(processed_results)}/{len(all_findings)}."
+    )
+    print(f"Output File: {os.path.abspath(output_file)}")
+    print("=" * 80)
+
+    if args.pdf:
+        print("\n[EXPORT] --pdf flag specified. Triggering HTML & PDF conversion...")
+        convert_script = os.path.join(SCRIPT_DIR, "convert_to_pdf.py")
+        if os.path.exists(convert_script):
+            subprocess.run(
+                [sys.executable, convert_script, "--md", output_file],
+                check=False,
+            )
+        else:
+            print(f"[WARNING] Conversion script not found at {convert_script}")
+
+
+if __name__ == "__main__":
+    main()
