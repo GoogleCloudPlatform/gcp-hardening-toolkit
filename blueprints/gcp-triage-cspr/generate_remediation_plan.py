@@ -458,9 +458,7 @@ def _replace_inline_links(
                 pdepth -= 1
             elif ch == "(" and _count_preceding_backslashes(segment, k) % 2 == 0:
                 pdepth += 1
-            elif ch == "]" and k + 1 < length and segment[k + 1] == "(":
-                break
-            elif ch == "\n" and k + 1 < length and segment[k + 1] == "\n":
+            elif segment[k : k + 2] in ("](", "\n\n"):
                 break
             k += 1
 
@@ -1130,6 +1128,21 @@ def _is_failed_result(result: dict[str, Any]) -> bool:
     )
 
 
+def _is_valid_checkpoint_entry(entry: Any) -> bool:
+    """Validates the minimal required structure of a checkpointed result entry."""
+    if not isinstance(entry, dict):
+        return False
+    finding_obj = entry.get("finding")
+    if not isinstance(finding_obj, dict):
+        return False
+    row_index_val = finding_obj.get("row_index")
+    return (
+        isinstance(row_index_val, int)
+        and not isinstance(row_index_val, bool)
+        and isinstance(entry.get("remediation_md"), str)
+    )
+
+
 def load_checkpoint(
     checkpoint_file: str,
     expected_csv: str | None = None,
@@ -1167,17 +1180,7 @@ def load_checkpoint(
 
         results = data["processed_results"]
         for entry in results:
-            finding_obj = entry.get("finding") if isinstance(entry, dict) else None
-            row_index_val = (
-                finding_obj.get("row_index") if isinstance(finding_obj, dict) else None
-            )
-            if (
-                not isinstance(entry, dict)
-                or not isinstance(finding_obj, dict)
-                or not isinstance(row_index_val, int)
-                or isinstance(row_index_val, bool)
-                or not isinstance(entry.get("remediation_md"), str)
-            ):
+            if not _is_valid_checkpoint_entry(entry):
                 raise ValueError(
                     f"Checkpoint {checkpoint_file} contains malformed entries. "
                     "Pass --fresh to regenerate."
