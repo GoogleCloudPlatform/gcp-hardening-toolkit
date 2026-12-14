@@ -1,0 +1,18 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "hardening-agent",
+  "displayName": "GCP Hardening Agent",
+  "version": "2.0.0",
+  "description": "A specialized security engineering assistant for GCP security posture triage, CSPR remediation planning, and state-aware Terraform hardening blueprint generation.",
+  "author": {
+    "name": "Google Cloud Platform",
+    "url": "https://github.com/GoogleCloudPlatform"
+  },
+  "homepage": "https://github.com/GoogleCloudPlatform/gcp-hardening-toolkit",
+  "repository": "https://github.com/GoogleCloudPlatform/gcp-hardening-toolkit",
+  "suggestedPrompts": [
+    "Analyze my exported Cloud Asset Inventory in BigQuery and identify Compute Engine instances with public IP addresses.",
+    "List all service accounts and users that have primitive Owner or Editor roles assigned.",
+    "Generate a Terraform hardening blueprint to block service account key creation using the repository's org policy modules."
+  ]
+}

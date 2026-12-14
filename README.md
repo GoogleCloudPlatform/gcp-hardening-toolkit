@@ -8,7 +8,7 @@
 
 Standard foundational toolkits assume a clean slate. The reality is you are likely dealing with active, undocumented, and messy infrastructure (brownfield environments).
 
-The **GCP Hardening Toolkit (GHT)** is an automated triage and remediation engine built for this exact reality. Its core component is the **Hardening Agent**—an interactive CLI assistant that audits your live environment, identifies security debt, and deploys incremental compliance guardrails using state-aware Infrastructure as Code (IaC) without disrupting active DevOps pipelines.
+The **GCP Hardening Toolkit (GHT)** is an automated triage and remediation engine built for this exact reality. Its core component is the **Hardening Agent**—an interactive AI assistant powered by **Google Antigravity** (CLI and IDE Extensions) that audits your live environment, identifies security debt, and deploys incremental compliance guardrails using state-aware Infrastructure as Code (IaC) without disrupting active DevOps pipelines.
 
 ---
 
@@ -21,13 +21,31 @@ Because the Agent grounds its decisions in your live environment data, you must 
 
 Navigate to `blueprints/agent-setup/` and deploy the setup blueprint. This provisions the least-privilege Service Account, BigQuery datasets, and Cloud Storage buckets the agent needs, alongside the exact bash scripts (`export_org_state.sh` / `export_project_state.sh`) required to safely dump your Cloud Asset Inventory (CAI) and Security Command Center (SCC) data for analysis.
 
-### 2. Installation
-Install the Hardening Agent as a Gemini CLI extension:
+### 2. Running the Agent (Google Antigravity)
+The Hardening Agent is bundled directly inside this repository as a workspace Antigravity plugin (`.agents/plugins/hardening-agent/`). **No separate plugin installation step is required.**
+
+1. **Clone the repository and authenticate ADC** (using the Service Account created in Step 1):
+   ```bash
+   git clone https://github.com/GoogleCloudPlatform/gcp-hardening-toolkit.git
+   cd gcp-hardening-toolkit
+
+   gcloud auth application-default login --impersonate-service-account=<AGENT_SA_EMAIL>
+   gcloud auth application-default set-quota-project <AGENT_PROJECT_ID>
+   export GOOGLE_CLOUD_PROJECT="<AGENT_PROJECT_ID>"
+   ```
+2. **Launch Antigravity from the repository root:**
+   * **Antigravity CLI:** Run `agy` in the cloned directory.
+   * **Antigravity IDE Extension** (VS Code, JetBrains, Antigravity IDE, or Antigravity App): Open the `gcp-hardening-toolkit` folder in your editor with the **Google Antigravity** extension installed.
+
+Antigravity automatically discovers `.agents/plugins/hardening-agent/` and loads the agent's rules, BigQuery & Cloud Storage MCP servers, and slash-command skills (`/gcp-security-triage` and `/hardening-blueprint`).
+
+*(Optional)* If you also want the plugin available globally across other repositories, install it from the plugin directory:
 
 ```bash
-gemini extensions install https://github.com/GoogleCloudPlatform/gcp-hardening-toolkit
+agy plugin install ./.agents/plugins/hardening-agent
 ```
-*For complete architecture and command details, see the [Hardening Agent Documentation](agent/README.md).*
+
+*For complete architecture, MCP setup, authentication, troubleshooting, and migration details, see the [Hardening Agent Documentation](.agents/plugins/hardening-agent/README.md).*
 
 ---
 

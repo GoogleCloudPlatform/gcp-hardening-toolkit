@@ -58,7 +58,7 @@ resource "google_project_iam_member" "agent_viewer" {
   member  = "serviceAccount:${google_service_account.agent_sa.email}"
 }
 
-# Required for the agent to use AI features (e.g. Gemini Code Assist)
+# Required for the agent to use Google Cloud AI Companion features
 resource "google_project_iam_member" "agent_ai_companion_user" {
   project = var.project_id
   role    = "roles/cloudaicompanion.user"
