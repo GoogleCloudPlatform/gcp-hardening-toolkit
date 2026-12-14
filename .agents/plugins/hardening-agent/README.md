@@ -8,7 +8,6 @@ The GCP Hardening Agent is a professional security engineering assistant designe
 
 * **Google Antigravity:** Install the [Antigravity CLI (`agy`)](https://antigravity.google/docs/getting-started) and/or the **Google Antigravity** IDE extension (e.g., for Visual Studio Code).
 * **GCP & IaC Tooling:** `gcloud` CLI, `bq` CLI, and Terraform >= 1.3.0.
-* **Node.js (`npx`):** Required to run the local Cloud Storage MCP server (`@google-cloud/storage-mcp`).
 
 ---
 
@@ -70,7 +69,7 @@ agy plugin list
 | Component | Path (inside `.agents/plugins/hardening-agent/`) | Purpose |
 | :--- | :--- | :--- |
 | **Plugin Manifest** | `plugin.json` | Declares the `hardening-agent` Antigravity plugin metadata, version, and starter prompts. |
-| **MCP Servers** | `mcp_config.json` | Configures the remote BigQuery MCP server (`bigquery` -> `hardening-agent_bigquery` at `https://bigquery.googleapis.com/mcp` via Google ADC) and local Cloud Storage MCP server (`storage` -> `hardening-agent_storage` via `@google-cloud/storage-mcp`). |
+| **MCP Servers** | `mcp_config.json` | Configures Google Cloud's managed remote BigQuery MCP server (`bigquery` -> `hardening-agent_bigquery` at `https://bigquery.googleapis.com/mcp`) and Cloud Storage MCP server (`storage` -> `hardening-agent_storage` at `https://storage.googleapis.com/storage/mcp`), both using Google ADC with fail-closed read-only `enabledTools` allowlists. |
 | **Always-On Rules** | `rules/AGENTS.md` | Defines the Hardening Agent role, Disruption Impact Hierarchy, workspace conventions, verification commands, and Security Mandate. |
 | **Triage Skill** | `skills/gcp-security-triage/SKILL.md` | Multi-step workflow for querying BigQuery CAI/IAM telemetry, correlating SCC findings, and reconciling sanitized Terraform resource inventories. Invocable via `/gcp-security-triage`. |
 | **Curated Audit Queries** | `skills/gcp-security-triage/references/queries/*.sql` | Pre-built BigQuery SQL templates bundled directly with `/gcp-security-triage` for common GCP security posture checks. |

@@ -9,7 +9,7 @@ By default, both scripts read inputs from `workspace/inputs/` and write generate
 ## Overview
 
 1. **`generate_remediation_plan.py`**
-   * Parses CSPR Dashboard CSV exports from `workspace/inputs/` (skipping `Meets Security Best Practice` rows by default) and runs deterministic zero-shot Vertex AI Gemini Pro calls (`temperature=0.0`, `max_output_tokens=4096`) via Application Default Credentials (ADC) with optional Service Account impersonation (`--impersonate-sa`).
+   * Parses CSPR Dashboard CSV exports from `workspace/inputs/` (skipping `Meets Security Best Practice` rows by default) and runs deterministic zero-shot Vertex AI Gemini Pro calls (`temperature=0.0`, `max_output_tokens=8192`) via Application Default Credentials (ADC) with optional Service Account impersonation (`--impersonate-sa`).
    * Assigns color-coded Environment Impact Scores (`Critical`, `High`, `Medium`, `Low`), classifies controls as IaC (Terraform) or Manual/Operational, generates Terraform HCL snippets plus step-by-step manual Console/`gcloud` runbooks, and verifies `cloud.google.com` documentation links.
    * Persists atomic per-row JSON checkpoints (`*.checkpoint.json`) for graceful Ctrl+C resume, and accepts `--pdf` to trigger HTML/PDF export automatically upon completion.
 2. **`convert_to_pdf.py`**

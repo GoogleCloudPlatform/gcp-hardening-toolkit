@@ -1,15 +1,28 @@
 {
   "mcpServers": {
     "storage": {
-      "command": "npx",
-      "args": [
-        "-y",
-        "@google-cloud/storage-mcp"
+      "serverUrl": "https://storage.googleapis.com/storage/mcp",
+      "authProviderType": "google_credentials",
+      "enabledTools": [
+        "list_buckets",
+        "get_bucket_metadata",
+        "list_objects",
+        "get_object_metadata",
+        "read_object"
       ]
     },
     "bigquery": {
       "serverUrl": "https://bigquery.googleapis.com/mcp",
-      "authProviderType": "google_credentials"
+      "authProviderType": "google_credentials",
+      "enabledTools": [
+        "list_dataset_ids",
+        "get_dataset_info",
+        "list_table_ids",
+        "get_table_info",
+        "execute_sql_readonly",
+        "get_query_results",
+        "get_job"
+      ]
     }
   }
 }

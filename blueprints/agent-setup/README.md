@@ -6,7 +6,7 @@ This blueprint deploys the least-privilege infrastructure (Service Account, IAM 
 
 Before deploying, make sure you have the right tools and access.
 
-* **Tools:** Terraform >= 1.3.0, `gcloud` CLI, `bq` CLI, Node.js (`npx` for the Cloud Storage MCP server), and **Google Antigravity** (Antigravity CLI `agy` or an Antigravity IDE Extension).
+* **Tools:** Terraform >= 1.3.0, `gcloud` CLI, `bq` CLI, and **Google Antigravity** (Antigravity CLI `agy` or an Antigravity IDE Extension).
 * **Permissions:** You need `Owner` or `IAM Admin` on the target GCP project to create the Service Account and custom roles.
 * **APIs:** The Identity and Access Management (IAM) and Cloud Resource Manager APIs must be enabled.
 
