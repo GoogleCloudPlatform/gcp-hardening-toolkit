@@ -117,8 +117,7 @@ def convert_md_to_html(md_path: str, css_path: str, html_path: str) -> bool:
             cmd,
             cwd=css_dir,
             check=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             text=True,
         )
         elapsed = time.time() - start_time
@@ -181,8 +180,7 @@ def convert_html_to_pdf(
         subprocess.run(
             cmd,
             check=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             text=True,
         )
         elapsed = time.time() - start_time

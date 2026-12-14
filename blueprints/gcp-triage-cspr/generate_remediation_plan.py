@@ -32,10 +32,12 @@ import ssl
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from typing import Any
 
 import google.auth
+import google.auth.exceptions
 from google import genai
 from google.auth import impersonated_credentials
 from google.auth.transport.requests import Request
@@ -155,8 +157,8 @@ def initialize_gemini_client(
                 ).strip()
                 if gcloud_proj and gcloud_proj != "(unset)":
                     target_project = gcloud_proj
-            except Exception:
-                pass
+            except (OSError, subprocess.SubprocessError) as exc:
+                print(f"[WARNING] Could not read default gcloud project: {exc}")
 
         if impersonate_sa and impersonate_sa.strip():
             sa_email = impersonate_sa.strip()
@@ -207,6 +209,34 @@ def initialize_gemini_client(
         raise
 
 
+def _get_col_val(
+    row: dict[str, str | None],
+    candidates: list[str],
+    default_val: str = "",
+) -> str:
+    """Finds the first non-empty matching column value in a CSV row."""
+    for candidate in candidates:
+        if candidate in row and row[candidate] and row[candidate].strip():
+            return row[candidate].strip()
+        for key, value in row.items():
+            if (
+                key
+                and key.strip().lower() == candidate.strip().lower()
+                and value
+                and value.strip()
+            ):
+                return value.strip()
+    return default_val
+
+
+def _clean_field(val: str) -> str:
+    """Normalizes whitespace and pipes so values stay safe inside Markdown tables."""
+    if not val:
+        return ""
+    cleaned = val.replace("\r", " ").replace("\n", " ").replace("|", "-")
+    return " ".join(cleaned.split())
+
+
 def load_cspr_findings(
     csv_file_path: str,
     skip_best_practices: bool = True,
@@ -226,55 +256,40 @@ def load_cspr_findings(
     with open(csv_file_path, encoding="utf-8-sig") as f:
         reader = csv.DictReader(f)
         for i, row in enumerate(reader):
-
-            def get_col_val(candidates: list[str], default_val: str = "") -> str:
-                for candidate in candidates:
-                    if candidate in row and row[candidate] and row[candidate].strip():
-                        return row[candidate].strip()
-                    for key in row:
-                        if (
-                            key
-                            and key.strip().lower() == candidate.strip().lower()
-                            and row[key]
-                            and row[key].strip()
-                        ):
-                            return row[key].strip()
-                return default_val
-
-            def clean_field(val: str) -> str:
-                if not val:
-                    return ""
-                cleaned = val.replace("\r", " ").replace("\n", " ").replace("|", "-")
-                return " ".join(cleaned.split())
-
-            domain = clean_field(get_col_val(["Domain", "domain"]))
-            section = clean_field(get_col_val(["Section(N)", "Section", "section"]))
-            topic = clean_field(get_col_val(["Topic(N)", "Topic", "topic"]))
-            title = clean_field(get_col_val(["Title(Y)", "Title", "title"]))
-            status = clean_field(
-                get_col_val(["Current Status", "Status", "status", "2024 Status"])
+            domain = _clean_field(_get_col_val(row, ["Domain", "domain"]))
+            section = _clean_field(
+                _get_col_val(row, ["Section(N)", "Section", "section"])
             )
-            findings_text = get_col_val(
+            topic = _clean_field(_get_col_val(row, ["Topic(N)", "Topic", "topic"]))
+            title = _clean_field(_get_col_val(row, ["Title(Y)", "Title", "title"]))
+            status = _clean_field(
+                _get_col_val(row, ["Current Status", "Status", "status", "2024 Status"])
+            )
+            findings_text = _get_col_val(
+                row,
                 ["Findings(Y)", "Findings", "findings", "2024 Findings"],
                 "No specific audit findings recorded.",
             )
-            priority = clean_field(
-                get_col_val(["Priority(Y)", "Priority", "priority"], "Medium")
+            priority = _clean_field(
+                _get_col_val(row, ["Priority(Y)", "Priority", "priority"], "Medium")
             )
-            effort = clean_field(
-                get_col_val(["Effort(Y)", "Effort", "effort"], "Medium")
+            effort = _clean_field(
+                _get_col_val(row, ["Effort(Y)", "Effort", "effort"], "Medium")
             )
-            recommendation = get_col_val(
+            recommendation = _get_col_val(
+                row,
                 ["Recommendation(Y)", "Recommendation", "recommendation"],
                 "Follow Google Cloud security hardening guidelines.",
             )
-            rationale = get_col_val(
+            rationale = _get_col_val(
+                row,
                 ["Rationale(Y)", "Rationale", "rationale"],
                 "Mitigate security risk and align with GCP best practices.",
             )
 
-            row_id_raw = clean_field(
-                get_col_val(
+            row_id_raw = _clean_field(
+                _get_col_val(
+                    row,
                     [
                         "Row ID(N)",
                         "Row ID (N)",
@@ -403,7 +418,7 @@ def verify_and_sanitize_links(markdown_text: str) -> str:
                     and final_url != "https://cloud.google.com"
                 ):
                     is_valid = True
-        except Exception:
+        except (OSError, ValueError, urllib.error.URLError):
             is_valid = False
 
         if is_valid:
@@ -509,8 +524,10 @@ Your task is to generate a direct, step-by-step technical remediation plan for t
 """
 
     try:
-        tools: list[types.Tool] | None = [types.Tool(google_search=types.GoogleSearch())]
-    except Exception:
+        tools: list[types.Tool] | None = [
+            types.Tool(google_search=types.GoogleSearch())
+        ]
+    except (AttributeError, TypeError, ValueError):
         tools = None
 
     config_kwargs: dict[str, Any] = {
@@ -563,7 +580,7 @@ Your task is to generate a direct, step-by-step technical remediation plan for t
                 return verify_and_sanitize_links(response.text.strip())
             raise ValueError("Received empty response text from Gemini API.")
 
-        except Exception as exc:
+        except (errors.APIError, OSError, RuntimeError, ValueError) as exc:
             print(
                 f"[WARNING] API call attempt {attempt}/{max_retries} failed "
                 f"for Finding #{row_num}: {exc}"
@@ -752,7 +769,7 @@ def load_checkpoint(checkpoint_file: str) -> list[dict[str, Any]]:
                         "previously processed finding(s) from checkpoint."
                     )
                     return data
-        except Exception as exc:
+        except (OSError, json.JSONDecodeError, TypeError, ValueError) as exc:
             print(f"[WARNING] Could not load checkpoint file ({exc}). Starting fresh.")
     return []
 
@@ -835,8 +852,7 @@ def main() -> None:
         type=int,
         default=None,
         help=(
-            "Optional 1-based finding number to start processing from "
-            "(e.g. --offset 6)"
+            "Optional 1-based finding number to start processing from (e.g. --offset 6)"
         ),
     )
     parser.add_argument(
@@ -901,7 +917,7 @@ def main() -> None:
             csv_file,
             skip_best_practices=not args.include_best_practices,
         )
-    except Exception as exc:
+    except (OSError, csv.Error, UnicodeDecodeError, ValueError) as exc:
         print(f"[ERROR] Error loading CSV file: {exc}", file=sys.stderr)
         sys.exit(1)
 
@@ -916,9 +932,7 @@ def main() -> None:
 
     if row_offset and row_offset > 0:
         remaining_candidates = [
-            f
-            for f in all_findings
-            if f.get("row_num", f["row_index"]) >= row_offset
+            f for f in all_findings if f.get("row_num", f["row_index"]) >= row_offset
         ]
     else:
         remaining_candidates = [
@@ -976,8 +990,8 @@ def main() -> None:
     try:
         signal.signal(signal.SIGINT, handle_interrupt)
         signal.signal(signal.SIGTERM, handle_interrupt)
-    except Exception:
-        pass
+    except (OSError, ValueError) as exc:
+        print(f"[WARNING] Could not register signal handlers: {exc}")
 
     try:
         client = initialize_gemini_client(
@@ -985,7 +999,12 @@ def main() -> None:
             project_id=project_id,
             location=location,
         )
-    except Exception as exc:
+    except (
+        google.auth.exceptions.GoogleAuthError,
+        OSError,
+        RuntimeError,
+        ValueError,
+    ) as exc:
         print(f"[ERROR] Failed to initialize Gemini Client: {exc}", file=sys.stderr)
         sys.exit(1)
 
@@ -999,7 +1018,9 @@ def main() -> None:
             display_id_str = f"Finding #{row_num}" + (
                 f" (Row ID: {row_id_raw})" if row_id_raw else ""
             )
-            print(f"[{idx}/{total_batch_rows}] Processing {display_id_str}: {title[:60]}...")
+            print(
+                f"[{idx}/{total_batch_rows}] Processing {display_id_str}: {title[:60]}..."
+            )
 
             remediation_md = generate_remediation_plan_for_finding(
                 client=client,
